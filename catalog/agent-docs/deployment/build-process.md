@@ -2,7 +2,7 @@
 title: Build Process
 description: judo.sh command reference, Maven profiles, build workflows, project template generation, Docker image build and build troubleshooting.
 aliases: [build the project, judo.sh build flags, maven build profiles, skip docker build, build failure, prune untracked files]
-keywords: [judo.sh, generator-parameter.properties, generator-overrides, DOCKER_IMAGE_TAGS, skipDocker, skipFrontendReact, rdbmsCreateSimpleName, reckless, prune, MAVEN_OPTS, jib-maven-plugin]
+keywords: [judo.sh, judo-pipeline-maven-plugin, pipeline.yaml, generator-parameter.properties, generator-overrides, DOCKER_IMAGE_TAGS, skipDocker, skipFrontendReact, rdbmsCreateSimpleName, reckless, prune, MAVEN_OPTS, jib-maven-plugin]
 tags: [domain:deployment, layer:infrastructure, status:platform]
 ---
 
@@ -544,6 +544,14 @@ Fastest build for rapid iteration:
 - Production builds
 - Breaking changes
 - Final testing
+
+### Full build with the YAML pipeline
+
+An application that replaced the per-module workflow and generator plugins with the YAML pipeline (`judo-pipeline-maven-plugin`, see [generator plugins](./generator-plugins.md#yaml-pipeline-plugin-judo-pipeline-maven-plugin-goal-execute)) builds steps 2, 3 and the generation part of step 5 in one model-module run: every model, the UI model, and all code generators. The modules after it only compile and package.
+
+- Quick mode (`-q`, `-DvalidateModels=false`), `-i` and reckless mode (`-DvalidateChecksum=false`) reach the pipeline only when the model POM defines the alias properties `pipeline.validateModels` and `pipeline.validateChecksum` and the YAML uses them. `-DuseCache=true` and `-DdialectList` have no effect on the pipeline.
+- A generator checksum failure stops the build in the model module, before any Java compiles; rerun with `-i` when the flagged files are not tracked.
+- Measured on a mid-size application with a warm Maven repository (offline, Docker skipped): full build about 1:02 to 1:13 min, model module about 20 s, of which the pipeline itself takes about 16.7 s. The critical path is model, sdk, internal, then the Karaf modules.
 
 ## Maven Configuration
 
