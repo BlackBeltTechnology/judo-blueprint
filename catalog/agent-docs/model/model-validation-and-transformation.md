@@ -2,7 +2,7 @@
 title: Model Validation and Transformation Options
 description: EVL validation entry points, ETL versus ZETA transformation engines, Maven workflow options, measures, static data and known model issues.
 aliases: [model validation, EVL rules, ETL versus ZETA, transformation engine choice, maven workflow options, measure units, static navigation, known model issues]
-keywords: [EsmModel, EsmValidationException, validateModels, TransformationMode, judo.transformation.mode, judo-tatami-jsl-workflow-maven-plugin, Esm2UiWork, AllRequiredFeaturesHaveBindingIfCreatable, MassStoredInKilograms, rateDividend]
+keywords: [EsmModel, EsmValidationException, validateModels, judo-pipeline-maven-plugin, TransformationMode, judo.transformation.mode, judo-tatami-jsl-workflow-maven-plugin, Esm2UiWork, AllRequiredFeaturesHaveBindingIfCreatable, MassStoredInKilograms, rateDividend]
 tags: [domain:model, layer:model, status:platform]
 ---
 
@@ -30,6 +30,8 @@ Setting the system property `judo.zeta.metrics` to `true` makes ZETA print `Tran
 ## Maven workflow plugin
 
 `judo-tatami-jsl-workflow-maven-plugin` (`hu.blackbelt.judo.tatami`) runs the model workflow, goal `default-model-workflow`, in `generate-sources`. It runs the steps in parallel by default and has `ignore*` toggles per step, a transformation mode (`transformationMode`: ETL, ZETA or DUAL; the plugin default is ETL), `generateDefaultTransferObject`, `generateBehaviours`, and the naming prefix/postfix/midfix triples for generated entity, default, parameter, range and action-input names. ESM to UI accepts `applicationType` (default `default`) and `applicationColumns` (default 12) which set the grid of the generated UI.
+
+The YAML pipeline (`judo-pipeline-maven-plugin`, goal `execute`) is configured in a YAML file instead: `engine: ZETA` selects the engine, and `validation: { enabled, framework: zeta }` validates the ESM, PSM, ASM and expression models. It has **no UI validation** step, so UI rule violations that the client workflow's validation reported are not reported by this build. Because the plugin reads raw POM properties, `-DvalidateModels=false` reaches `validation.enabled` only through an alias property ([generator plugins](../deployment/generator-plugins.md#property-resolution-and-command-line-flags)).
 
 ## Generated model files
 
