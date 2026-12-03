@@ -24,6 +24,17 @@ Diffing and classifying the branch, extracting claims from changed agent-docs an
 - **WHEN** the branch adds sections to agent-docs files
 - **THEN** a claims file lists one item per added or changed statement with file, heading and text, without an agent call
 
+### Requirement: Agent results stored and checked by the flow
+Role agents SHALL return verdicts, flags and the not-merged list as step outputs; deterministic steps SHALL write them to the run directory. The flow SHALL verify mechanically that every strip, reword or hold flag and every verify verdict was applied to the candidate before the gates can pass.
+
+#### Scenario: Agent reports work it did not do
+- **WHEN** a flagged excerpt is still in the candidate file after the rewrite step
+- **THEN** the gate step fails with that excerpt named and routes back to the rewrite step
+
+#### Scenario: Malformed agent output
+- **WHEN** a validator returns lines that are not JSON or lack a well-formed citation
+- **THEN** those lines are dropped and the affected claims are judged again, at most twice, then recorded as *verify*
+
 ### Requirement: Evidence validation by role agent
 Each claim SHALL be judged by a review-role agent that follows the judo-ng evidence rules: docs index first, a targeted code check only where docs do not decide. Every verdict SHALL carry a citation or *verify*.
 

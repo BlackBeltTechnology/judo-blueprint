@@ -8,12 +8,28 @@ Use repository-relative paths or an environment variable (JUDO_NG_CACHE, JUDO_AP
 """
 import pathlib
 import re
+import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 # Built from parts so this file does not match itself.
 BAD = re.compile("(/" + "Users/[A-Za-z0-9._-]+|/" + "home/[A-Za-z0-9._-]+|~" + "/Projects)")
 SKIP_DIRS = {".git", "node_modules", "__pycache__"}
+
+
+def files(root, subdirs):
+    """Tracked and untracked-but-not-ignored files in a git repo (runtime output is ignored), else a walk."""
+    r = subprocess.run(["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "--", *subdirs],
+                       capture_output=True, text=True)
+    if r.returncode == 0 and subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"], capture_output=True,
+                                            text=True).stdout.strip() == str(root.resolve()):
+        return [root / l for l in sorted(set(r.stdout.splitlines())) if (root / l).is_file()]
+    out = []
+    for sd in subdirs:
+        base = root / sd
+        if base.exists():
+            out += [p for p in sorted(base.rglob("*")) if p.is_file() and not SKIP_DIRS & set(p.relative_to(root).parts)]
+    return out
 
 
 def main(argv):
@@ -31,22 +47,16 @@ def main(argv):
         i += 1
     subdirs = subdirs or ["skills", ".pi/skills", ".pi/flows"]
     bad = 0
-    for sd in subdirs:
-        base = root / sd
-        if not base.exists():
+    for p in files(root, subdirs):
+        try:
+            text = p.read_text()
+        except (UnicodeDecodeError, OSError):
             continue
-        for p in sorted(base.rglob("*")):
-            if not p.is_file() or SKIP_DIRS & set(p.relative_to(root).parts):
-                continue
-            try:
-                text = p.read_text()
-            except (UnicodeDecodeError, OSError):
-                continue
-            for n, line in enumerate(text.splitlines(), 1):
-                m = BAD.search(line)
-                if m:
-                    bad += 1
-                    print(f"{p.relative_to(root)}:{n}: {m.group(0)}")
+        for n, line in enumerate(text.splitlines(), 1):
+            m = BAD.search(line)
+            if m:
+                bad += 1
+                print(f"{p.relative_to(root)}:{n}: {m.group(0)}")
     print(f"path-lint: {bad} machine-specific path(s)" if bad else "path-lint: clean")
     return 1 if bad else 0
 

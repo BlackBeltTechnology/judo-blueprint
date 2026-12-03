@@ -48,20 +48,18 @@ steps:
   - id: validate-a
     type: agent
     agent: judo-evidence-validator
-    task: "Judge claim batch A of contribution branch ${{task}}"
+    task: "Judge claim batch A of contribution branch ${{result.prepare.ref}}"
     inputs:
       batch_path: ${{result.review.batch_a}}
-      verdicts_path: "${{result.prepare.run_dir}}/verdicts-a.jsonl"
       run_dir: ${{result.prepare.run_dir}}
     blockedBy: [review]
 
   - id: validate-b
     type: agent
     agent: judo-evidence-validator
-    task: "Judge claim batch B of contribution branch ${{task}}"
+    task: "Judge claim batch B of contribution branch ${{result.prepare.ref}}"
     inputs:
       batch_path: ${{result.review.batch_b}}
-      verdicts_path: "${{result.prepare.run_dir}}/verdicts-b.jsonl"
       run_dir: ${{result.prepare.run_dir}}
     blockedBy: [review]
 
@@ -71,16 +69,20 @@ steps:
     task: "Flag project-specific content of contribution branch ${{result.prepare.ref}}"
     inputs:
       claims_path: ${{result.review.claims_path}}
-      generic_path: "${{result.prepare.run_dir}}/generic.jsonl"
       project_id: ${{result.prepare.project_id}}
+      ref: ${{result.prepare.ref}}
     blockedBy: [review]
 
   - id: collect
     type: code-decision
-    target: collect.ts
+    target: .pi/flows/flows/judo/branch-merge/collect.ts
     inputs:
       run_dir: ${{result.prepare.run_dir}}
       iteration: "0"
+      verdicts_a: ${{result.validate-a.verdicts_jsonl}}
+      verdicts_b: ${{result.validate-b.verdicts_jsonl}}
+      flags: ${{result.generic.flags_jsonl}}
+      redo: ""
     outputs:
       - name: verdicts_path
       - name: missing_count
@@ -92,19 +94,22 @@ steps:
   - id: revalidate
     type: agent
     agent: judo-evidence-validator
-    task: "Judge the claims of ${{task}} that still have no well-formed verdict"
+    task: "Judge the claims of ${{result.prepare.ref}} that still have no well-formed verdict"
     inputs:
       batch_path: "${{result.prepare.run_dir}}/missing.jsonl"
-      verdicts_path: "${{result.prepare.run_dir}}/verdicts-redo-${{loop.recollect.iteration}}.jsonl"
       run_dir: ${{result.prepare.run_dir}}
     blockedBy: [collect]
 
   - id: recollect
     type: code-decision
-    target: collect.ts
+    target: .pi/flows/flows/judo/branch-merge/collect.ts
     inputs:
       run_dir: ${{result.prepare.run_dir}}
       iteration: "${{loop.recollect.iteration}}"
+      verdicts_a: ${{result.validate-a.verdicts_jsonl}}
+      verdicts_b: ${{result.validate-b.verdicts_jsonl}}
+      flags: ${{result.generic.flags_jsonl}}
+      redo: ${{result.revalidate.verdicts_jsonl}}
     outputs:
       - name: verdicts_path
       - name: missing_count
@@ -133,6 +138,8 @@ steps:
       run_dir: ${{result.prepare.run_dir}}
       project_id: ${{result.prepare.project_id}}
       iteration: "${{loop.gates.iteration}}"
+      not_merged_md: ${{result.rewrite.not_merged_md}}
+      evidence_md: ${{result.rewrite.evidence_md}}
     outputs:
       - name: gate_report
       - name: candidate_sha
@@ -146,7 +153,7 @@ steps:
 
   - id: approve
     type: fork
-    question: "The candidate merge/${{result.prepare.project_id}} passed the gates. Read ${{result.prepare.run_dir}}/not-merged.md and evidence.md. Merge it into local develop?"
+    question: "The candidate merge/${{result.prepare.project_id}} passed the gates. Read ${{result.prepare.run_dir}}/REPORT-draft.md (not-merged.md, evidence.md next to it). Merge it into local develop?"
     options: ["Merge into develop", "Keep candidate only"]
     branches:
       "Merge into develop": merge

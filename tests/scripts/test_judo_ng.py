@@ -137,6 +137,20 @@ class PathLintTest(unittest.TestCase):
             self.assertIn("skills/a/bad2.md:1", p.stdout)
             self.assertNotIn("ok.md", p.stdout)
 
+    def test_ignored_runtime_output_is_not_linted(self):
+        with tempfile.TemporaryDirectory() as d:
+            r = pathlib.Path(d).resolve()
+            git(r, "init", "-q")
+            (r / ".gitignore").write_text(".pi/flows/results/\n")
+            (r / ".pi/flows/results").mkdir(parents=True)
+            (r / ".pi/flows/results/run.json").write_text('{"cwd": "/Users/someone/x"}\n')
+            (r / ".pi/flows/agents").mkdir(parents=True)
+            (r / ".pi/flows/agents/a.md").write_text("Work in /home/someone/repo\n")
+            p = run(S / "path-lint", "--root", r)
+            self.assertEqual(p.returncode, 1)
+            self.assertIn(".pi/flows/agents/a.md:1", p.stdout)
+            self.assertNotIn("results", p.stdout)
+
     def test_clean_tree_passes(self):
         with tempfile.TemporaryDirectory() as d:
             r = pathlib.Path(d)

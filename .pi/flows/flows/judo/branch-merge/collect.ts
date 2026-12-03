@@ -1,9 +1,9 @@
 import type { CodeNodeContext } from "@blackbelt-technology/pi-flows";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { abs, join, readJsonl, writeJsonl } from "./lib";
 
 type Branch = "ok" | "redo";
-interface Input { run_dir: string; iteration: string }
+interface Input { run_dir: string; iteration: string; verdicts_a: string; verdicts_b: string; flags: string; redo: string }
 interface Output { verdicts_path: string; missing_count: string }
 
 const VERDICTS = new Set(["supported", "contradicted", "verify"]);
@@ -17,9 +17,26 @@ export function wellFormed(v: any): boolean {
   return CITE.test(String(v.citation).trim());
 }
 
+/** Agents return JSONL as outputs; the flow, not the agent, writes the files. Non-JSON lines are dropped. */
+export function storeJsonl(path: string, text: unknown): number {
+  const rows = String(text ?? "").split("\n").map((l) => l.trim()).filter((l) => l.startsWith("{")).flatMap((l) => {
+    try { return [JSON.parse(l)]; } catch { return []; }
+  });
+  writeJsonl(path, rows);
+  return rows.length;
+}
+
 /** Every claim needs at least one well-formed verdict; after MAX_REDO rounds the rest become verify. */
 export default async function (input: Input, ctx: CodeNodeContext): Promise<{ branch: Branch } & Output> {
   const dir = abs(ctx.cwd, input.run_dir);
+  const iter = Number(input.iteration) || 0;
+  const stored = [
+    storeJsonl(join(dir, "verdicts-a.jsonl"), input.verdicts_a),
+    storeJsonl(join(dir, "verdicts-b.jsonl"), input.verdicts_b),
+    storeJsonl(join(dir, "generic.jsonl"), input.flags),
+  ];
+  if (iter > 0) stored.push(storeJsonl(join(dir, `verdicts-redo-${iter}.jsonl`), input.redo));
+  ctx.logger(`stored verdict/flag lines: ${stored.join(", ")}`);
   const claims = readJsonl(join(dir, "claims.jsonl"));
   const files = readdirSync(dir).filter((f) => /^verdicts-.*\.jsonl$/.test(f)).sort();
   const rows = files.flatMap((f) => readJsonl(join(dir, f)));
@@ -27,8 +44,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
   const bad = rows.length - good.length;
   const have = new Set(good.map((v) => v.claim_id));
   const missing = claims.filter((c) => !have.has(c.id));
-  const iteration = Number(input.iteration) || 0;
-  if (!existsSync(join(dir, "generic.jsonl"))) writeFileSync(join(dir, "generic.jsonl"), "");
+  const iteration = iter;
   if (missing.length && iteration < MAX_REDO) {
     writeJsonl(join(dir, "missing.jsonl"), missing);
     ctx.setSummary(`${missing.length}/${claims.length} claims without a well-formed verdict (${bad} malformed lines); redo`);
