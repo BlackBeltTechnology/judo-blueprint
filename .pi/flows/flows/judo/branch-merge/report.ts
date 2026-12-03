@@ -17,20 +17,19 @@ function walk(d: string, since: number, out: string[] = []): string[] {
   return out;
 }
 
-/** REPORT.md: judo-ng SHAs used, code fetched, verdicts per claim, generic flags, not merged, gates, merge. */
-export default async function (input: Input, ctx: CodeNodeContext): Promise<Output> {
-  const runDir = input.run_dir || `target/branch-merge/${input.project_id || "unknown"}`;
-  const dir = abs(ctx.cwd, runDir);
+/** Build the report text; also used by the gates step for REPORT-draft.md before approval. */
+export function buildReport(cwd: string, runDir: string, projectId: string, reason: string): { text: string; outcome: string } {
+  const dir = abs(cwd, runDir);
   ensureDir(dir);
   const run = existsSync(join(dir, "run.json")) ? JSON.parse(readText(join(dir, "run.json"))) : {};
-  const L: string[] = [`# Branch merge report: ${run.branch ?? `project/${input.project_id}`}`, ""];
-  if (input.reason) L.push(`**Stopped:** ${input.reason}`, "");
+  const L: string[] = [`# Branch merge report: ${run.branch ?? `project/${projectId}`}`, ""];
+  if (reason) L.push(`**Stopped:** ${reason}`, "");
   const claims = readJsonl(join(dir, "claims.jsonl"));
   const verdicts = readJsonl(join(dir, "verdicts.jsonl"));
   const flags = readJsonl(join(dir, "generic.jsonl"));
   const merge = existsSync(join(dir, "merge.json")) ? JSON.parse(readText(join(dir, "merge.json"))) : null;
   const gatesFail = readText(join(dir, "gates.txt"));
-  const outcome = input.reason ? `stopped: ${input.reason}`
+  const outcome = reason ? `stopped: ${reason}`
     : merge ? `merged into local develop at ${String(merge.sha).slice(0, 7)}`
     : gatesFail ? "gates failed; candidate not merged"
     : verdicts.length ? "candidate kept for review (not merged)" : "ended before verdicts";
@@ -45,7 +44,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<Outp
     L.push("");
   }
   const since = run.started ? Date.parse(run.started) : Date.now();
-  const fetched = walk(join(cacheDir(ctx.cwd), "code"), since).map((p) => relative(join(cacheDir(ctx.cwd), "code"), p));
+  const fetched = walk(join(cacheDir(cwd), "code"), since).map((p) => relative(join(cacheDir(cwd), "code"), p));
   L.push("## Code fetched (single files)", "", ...(fetched.length ? fetched.map((f) => `- ${f}`) : ["- none (docs decided, or no code check ran)"]), "");
 
   if (claims.length) {
@@ -71,8 +70,16 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<Outp
   const nm = readText(join(dir, "not-merged.md")).trim();
   if (nm) L.push("## Not merged", "", nm, "");
   if (gatesFail) L.push("## Gate failures (last round)", "", "```", gatesFail.slice(-3000), "```", "");
+  return { text: L.join("\n"), outcome };
+}
+
+/** REPORT.md: judo-ng SHAs used, code fetched, verdicts per claim, generic flags, not merged, gates, merge. */
+export default async function (input: Input, ctx: CodeNodeContext): Promise<Output> {
+  const runDir = input.run_dir || `target/branch-merge/${input.project_id || "unknown"}`;
+  ensureDir(abs(ctx.cwd, runDir));
+  const { text, outcome } = buildReport(ctx.cwd, runDir, input.project_id, input.reason);
   const reportPath = `${runDir}/REPORT.md`;
-  writeFileSync(join(dir, "REPORT.md"), L.join("\n"));
+  writeFileSync(abs(ctx.cwd, reportPath), text);
   ctx.setSummary(`${outcome}; report ${reportPath}`);
   return { report_path: reportPath, outcome };
 }

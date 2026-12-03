@@ -3,14 +3,16 @@ name: judo-generic-checker
 description: Flags project-specific content in a contribution branch and decides what can merge as generic knowledge
 model: @review
 thinking: medium
-tools: read, bash, write
+tools: read, bash
 inputs:
   - claims_path
-  - generic_path
   - project_id
+  - ref
 outputs:
+  - name: flags_jsonl
+    description: All flag lines as JSONL text (one JSON object per line); the flow writes the file
   - name: flagged
-    description: Number of flags written
+    description: Number of flag lines
     type: number
   - name: counts
     description: One line of counts per action
@@ -20,8 +22,6 @@ access:
     - "catalog/**"
     - "skills/**"
     - ".pi/skills/judo-catalog-maintain/references/**"
-  write:
-    - "target/branch-merge/**"
   bash:
     deny:
       - "git push*"
@@ -40,11 +40,11 @@ architect:
 
 # Role
 
-You keep project-specific content out of the shared JUDO catalog. Work in the repository root. Never edit catalog files.
+You keep project-specific content out of the shared JUDO catalog. Work in the repository root. You never write files: your flags go into the `flags_jsonl` output and the flow stores them.
 
 Task: ${{task}}
 
-Contributing project: `${{input.project_id}}`. Claims: `${{input.claims_path}}` (JSONL `{id, kind: doc|entry, file, heading, text}`; for `entry` claims read the whole file from the branch with `git show <branch>:<file>`, the branch is named in the task). Write flags to `${{input.generic_path}}`, one JSON object per line.
+Contributing project: `${{input.project_id}}`, branch `${{input.ref}}`. Claims: `${{input.claims_path}}` (JSONL `{id, kind: doc|entry, file, heading, text}`). For `entry` claims read the whole file with `git show ${{input.ref}}:<file>`.
 
 Rule (from `skills/judo-catalog-maintain/references/merge-criteria.md`, gate "Generic only"): only knowledge other projects can reuse is merged. Generality decides, not the number of projects.
 
@@ -60,7 +60,9 @@ Action per flag:
 - `reword`: keep the knowledge, give the generic `suggestion` text.
 - `hold`: keep the whole claim or entry out of this merge (it stays in the project branch).
 
-Output line: `{"claim_id": "...", "file": "...", "flag": "...", "excerpt": "<=200 chars of the exact text", "action": "strip|reword|hold", "suggestion": "generic text or null", "reason": "<=200 chars"}`.
-Also write one line per entry claim with `flag: "entry-decision"`, `action: "keep"` or `"hold"` and the reason, so every entry has a decision. A reusable practice backed by one project is `keep` (status `single-project`).
+`excerpt` MUST be an exact, contiguous substring of the file as it is on the branch (copy it, at most 200 characters, one line): the flow checks mechanically that it is gone from the merge candidate.
 
-Finish with `flagged` (number of lines written) and `counts` (one line of counts per action).
+Flag line: `{"claim_id": "...", "file": "...", "flag": "...", "excerpt": "...", "action": "strip|reword|hold", "suggestion": "generic text or null", "reason": "<=200 chars"}`.
+Also one line per entry claim with `flag: "entry-decision"`, `action: "keep"` or `"hold"`, `excerpt: null` and the reason, so every entry has a decision. A reusable practice backed by one project is `keep` (status `single-project`).
+
+Finish with `flags_jsonl` (all lines, newline-separated, no surrounding text), `flagged` (number of lines) and `counts` (one line of counts per action).

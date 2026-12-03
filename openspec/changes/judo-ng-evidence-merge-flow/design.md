@@ -109,7 +109,12 @@ merge (code)             git merge --no-ff merge/<id>, body = not-merged list (l
 report (code)            REPORT.md: SHAs, fetched paths, verdicts, not merged; summary
 ```
 
-The run directory is `target/branch-merge/<id>/`. Agents get the run-dir paths as inputs and `read`/`bash`/`write` access limited to the run dir and the candidate worktree.
+The run directory is `target/branch-merge/<id>/`. Agents never write the run files themselves:
+- **Agent outputs:** validators and the generic checker return `verdicts_jsonl` / `flags_jsonl`, and the rewriter returns `not_merged_md` / `evidence_md`, all as step outputs.
+- **Storing:** `collect` and `gates` write those outputs to the run directory.
+- **Checking:** `gates` checks mechanically that each flagged excerpt is gone and that the `*verify*` markers were added.
+- **Why:** the first live run showed agents reporting files they never wrote.
+- **Handler paths:** an explicit `target:` resolves against the session working directory, so it is repo-relative. Agents get the run-dir paths as inputs and `read`/`bash`/`write` access limited to the run dir and the candidate worktree.
 
 Alternative considered: keeping it a skill. Rejected because mechanics belong in deterministic steps, and the fork gives explicit approval.
 

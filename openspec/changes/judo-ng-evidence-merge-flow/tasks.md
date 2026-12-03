@@ -23,11 +23,15 @@
 - [x] 4.2 Write `.pi/flows/flows/judo/branch-merge/flow.yaml` per design D8 with `flow_write`. Verify: it validates and `/judo:branch-merge` is registered.
 - [x] 4.3 Implement the code handlers (`prepare`, `sync`, `review`, `collect`, `gates`, `merge`, `report`). Verify: no drift warnings, and a dry run on a branch with no commits ahead ends at `report` with "nothing to judge".
 
+- [x] 4.4 Store agent results in code steps (agents return JSONL / markdown outputs; `collect` and `gates` write the files) and check mechanically in `gates` that flags and verify markers were applied; repo-relative `target:` for `collect`. Verify: simulated `collect` redoes malformed and missing verdicts and finalises them as verify; `gates.applied` reports an unapplied strip and missing `*verify*` markers on the rackinspect candidate.
+
 ## 5. Ship
 
 - [x] 5.1 Run `check-all` and the full unit suite. Verify: everything passes.
-- [ ] 5.2 Commit on `feature/JNG-6380_cli_guidance`, push, and open a PR to `develop`. Verify: CI checks are green.
-- [ ] 5.3 Merge the PR into `develop`. Verify: `origin/develop` contains the merge.
+- [x] 5.2 Commit on `feature/JNG-6380_cli_guidance`, push, and open a PR to `develop`. Verify: CI checks are green.
+- [x] 5.3 Merge the PR into `develop`. Verify: `origin/develop` contains the merge.
+
+- [x] 5.4 Ship the 4.4 fix like 5.2 and 5.3 (push, PR, CI green, merge). Verify: `origin/develop` contains it.
 
 ## 6. First run
 
