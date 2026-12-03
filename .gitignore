@@ -3,3 +3,5 @@
 target/
 .pi/dashboard/kb/
 reports/research/webshop-run/*.jsonl
+.pi/flows/**/*.ts.default
+.pi/flows/results/

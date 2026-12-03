@@ -1,0 +1,175 @@
+name: branch-merge
+description: Judge a project/* contribution branch against judo-ng (docs first, single code files only if needed), keep only generic knowledge, gate it and merge into local develop after approval
+task_required: true
+task_prompt: "Contribution branch to judge (for example project/rackinspect)"
+max_concurrent: 3
+
+steps:
+  - id: prepare
+    type: code-decision
+    inputs:
+      branch: ${{task}}
+    outputs:
+      - name: project_id
+      - name: run_dir
+      - name: ref
+      - name: reason
+    branches:
+      go: sync
+      nothing: report
+
+  - id: sync
+    type: code
+    inputs:
+      run_dir: ${{result.prepare.run_dir}}
+    outputs:
+      - name: shas_path
+      - name: synced
+    timeout: 1800000
+    blockedBy: [prepare]
+    on_error: report
+
+  - id: review
+    type: code
+    inputs:
+      ref: ${{result.prepare.ref}}
+      project_id: ${{result.prepare.project_id}}
+      run_dir: ${{result.prepare.run_dir}}
+    outputs:
+      - name: claims_path
+      - name: batch_a
+      - name: batch_b
+      - name: worktree
+      - name: claim_count
+    timeout: 600000
+    blockedBy: [sync]
+    on_error: report
+
+  - id: validate-a
+    type: agent
+    agent: judo-evidence-validator
+    task: "Judge claim batch A of contribution branch ${{task}}"
+    inputs:
+      batch_path: ${{result.review.batch_a}}
+      verdicts_path: "${{result.prepare.run_dir}}/verdicts-a.jsonl"
+      run_dir: ${{result.prepare.run_dir}}
+    blockedBy: [review]
+
+  - id: validate-b
+    type: agent
+    agent: judo-evidence-validator
+    task: "Judge claim batch B of contribution branch ${{task}}"
+    inputs:
+      batch_path: ${{result.review.batch_b}}
+      verdicts_path: "${{result.prepare.run_dir}}/verdicts-b.jsonl"
+      run_dir: ${{result.prepare.run_dir}}
+    blockedBy: [review]
+
+  - id: generic
+    type: agent
+    agent: judo-generic-checker
+    task: "Flag project-specific content of contribution branch ${{result.prepare.ref}}"
+    inputs:
+      claims_path: ${{result.review.claims_path}}
+      generic_path: "${{result.prepare.run_dir}}/generic.jsonl"
+      project_id: ${{result.prepare.project_id}}
+    blockedBy: [review]
+
+  - id: collect
+    type: code-decision
+    target: collect.ts
+    inputs:
+      run_dir: ${{result.prepare.run_dir}}
+      iteration: "0"
+    outputs:
+      - name: verdicts_path
+      - name: missing_count
+    branches:
+      ok: rewrite
+      redo: revalidate
+    blockedBy: [validate-a, validate-b, generic]
+
+  - id: revalidate
+    type: agent
+    agent: judo-evidence-validator
+    task: "Judge the claims of ${{task}} that still have no well-formed verdict"
+    inputs:
+      batch_path: "${{result.prepare.run_dir}}/missing.jsonl"
+      verdicts_path: "${{result.prepare.run_dir}}/verdicts-redo-${{loop.recollect.iteration}}.jsonl"
+      run_dir: ${{result.prepare.run_dir}}
+    blockedBy: [collect]
+
+  - id: recollect
+    type: code-decision
+    target: collect.ts
+    inputs:
+      run_dir: ${{result.prepare.run_dir}}
+      iteration: "${{loop.recollect.iteration}}"
+    outputs:
+      - name: verdicts_path
+      - name: missing_count
+    branches:
+      ok: rewrite
+      redo: revalidate
+    max_iterations: 2
+    blockedBy: [revalidate]
+
+  - id: rewrite
+    type: agent
+    agent: judo-merge-rewriter
+    task: "Build the generic-only merge candidate for ${{result.prepare.ref}} (gate round ${{loop.gates.iteration}})"
+    inputs:
+      worktree: ${{result.review.worktree}}
+      run_dir: ${{result.prepare.run_dir}}
+      verdicts_path: "${{result.prepare.run_dir}}/verdicts.jsonl"
+      generic_path: "${{result.prepare.run_dir}}/generic.jsonl"
+      project_id: ${{result.prepare.project_id}}
+    blockedBy: [collect]
+
+  - id: gates
+    type: code-decision
+    inputs:
+      worktree: ${{result.review.worktree}}
+      run_dir: ${{result.prepare.run_dir}}
+      project_id: ${{result.prepare.project_id}}
+      iteration: "${{loop.gates.iteration}}"
+    outputs:
+      - name: gate_report
+      - name: candidate_sha
+    branches:
+      pass: approve
+      fix: rewrite
+      fail: report
+    max_iterations: 3
+    timeout: 1800000
+    blockedBy: [rewrite]
+
+  - id: approve
+    type: fork
+    question: "The candidate merge/${{result.prepare.project_id}} passed the gates. Read ${{result.prepare.run_dir}}/not-merged.md and evidence.md. Merge it into local develop?"
+    options: ["Merge into develop", "Keep candidate only"]
+    branches:
+      "Merge into develop": merge
+      "Keep candidate only": report
+    allowCustom: false
+    multiSelect: false
+
+  - id: merge
+    type: code
+    inputs:
+      project_id: ${{result.prepare.project_id}}
+      run_dir: ${{result.prepare.run_dir}}
+    outputs:
+      - name: merge_sha
+    blockedBy: [approve]
+    on_error: report
+
+  - id: report
+    type: code
+    inputs:
+      run_dir: ${{result.prepare.run_dir}}
+      project_id: ${{result.prepare.project_id}}
+      reason: ${{result.prepare.reason}}
+    outputs:
+      - name: report_path
+      - name: outcome

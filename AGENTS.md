@@ -14,6 +14,8 @@ The JUDO catalog (platform agent-docs, model blueprints, best practices) as a kb
 | `skills/` | `judo-blueprint`, `judo-model-mermaid`, `judo-blueprint-author`, `judo-catalog-maintain`, `judo-session-distill`, shared `_lib` |
 | `openspec/specs/` | Main specs (8 capabilities) |
 | `openspec/changes/archive/2026-11-16-restructure-blueprints-for-kb/` | The archived restructure change: proposal, design, `tasks.md` (follow-ups at the end), sweep and gap records |
+| `.pi/flows/flows/judo/branch-merge/` | Flow `/judo:branch-merge`: judges a `project/*` branch (judo-ng evidence, generic-only), builds `merge/<id>`, gates, asks, merges into local `develop`; agents in `.pi/flows/agents/` |
+| `skills/judo-catalog-maintain/scripts/judo-ng` | judo-ng evidence tool: `sync` (docs-only), `search`/`get`, `resolve`, `fetch` (single files) |
 | `.pi/skills/judo-catalog-expand/` | Maintainer workflows that grow the catalog with background agents (gap analysis, compliance, evidence, generic wording); not indexed by kb |
 | `.pi/skills/judo-catalog-maintain/references/PROJECTS.md` | Registry of source projects (swept SHA, weight); maintenance data, not indexed by kb |
 | `target/` | Ignored: CLI jar, scratch models, batch work folders, read-only judo-ng clones |
@@ -24,8 +26,9 @@ Run `skills/judo-catalog-maintain/scripts/check-all` before committing catalog c
 
 ## Hard rules
 
-- **Origin is read-only in this maintainer clone.** Never push, merge, tag or release on `origin` from here; a local `pre-push` hook enforces it. Contributors push only their own `project/<project-id>` branch (see `skills/judo-blueprint/references/contribute.md`); `develop`, `master` and tags are changed only by the maintainer, after `branch-review` and the merge criteria.
-- **judo-ng is read-only.** The clones under `target/` are references; fixes go only into local docs in this repo.
+- **Pushing.** The developer of this repository pushes only the working `feature/*` branch and merges it into `develop` through a PR once CI passes; the local `pre-push` hook (untracked, `.git/hooks/pre-push`) allows `feature/*` only. Never push `master`, tags or a `project/*` branch from here. Contributors push only their own `project/<project-id>` branch (see `skills/judo-blueprint/references/contribute.md`); project branches reach `develop` only through `/judo:branch-merge` and the merge criteria.
+- **judo-ng is read-only and never pulled whole.** Use `skills/judo-catalog-maintain/scripts/judo-ng`: docs of every subrepo (sparse, cache `target/judo-ng/`), then single code files on demand. Fixes go only into local docs in this repo.
+- **No machine-specific paths** in `skills/`, `.pi/skills/` or `.pi/flows/` (`path-lint`, in `check-all`); use repository-relative paths or environment variables.
 - No model files in this repo: diagrams are plain Mermaid (`judo-model-mermaid` renders them from real models).
 - Platform claims must be backed by `catalog/agent-docs`; otherwise write *verify*.
 - **agent-docs are add-or-correct only.** Never rename, reorder or remove headings or shorten correct text, also not for format or kb work; correct wrong sentences in place. `content-guard` (in `check-all`) enforces it.

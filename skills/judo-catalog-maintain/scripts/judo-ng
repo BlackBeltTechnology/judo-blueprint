@@ -1,0 +1,422 @@
+#!/usr/bin/env python3
+"""judo-ng: verify platform claims against judo-ng without pulling it whole.
+
+Docs first: every subrepo of the judo-ng superproject is cloned docs-only (sparse *.md / *.adoc,
+blobless, depth 1) and indexed into a separate kb database. Code only if necessary: `fetch` downloads
+single files of one repo at one revision, chosen from docs hits or symbols, never a checkout.
+
+Usage:
+  judo-ng sync [--only <repo>...] [--no-index] [--workers N]   docs-only clones + kb index (incremental)
+  judo-ng status                                              repos, SHAs, last sync
+  judo-ng search "<terms>" [--limit N]                        kb search over judo-ng docs; [plan] marks plans
+  judo-ng get <path> [--section "<heading path>"]             kb get on a hit
+  judo-ng resolve <version> [--artifact <name>] [--gav g:a:v] version -> repo@sha (tags, then POM <scm>)
+  judo-ng fetch <repo> <rev> <path|symbol|X.java.AGENTS.md>... [--grep <regex>]
+                                                              single files @rev into code/, matching lines
+
+Environment:
+  JUDO_NG_CACHE   cache dir (default <repo>/target/judo-ng)
+  JUDO_NG_URL     superproject URL (default git@github.com:BlackBeltTechnology/judo-ng.git)
+  JUDO_NG_HTTPS=1 use https://github.com/... instead of SSH URLs
+  JUDO_MAVEN_REPO Maven repository for the POM <scm> fallback (default Maven Central)
+  KB_CLI          kb CLI (default: as check-all)
+Citations: docs  <repo>@<sha7>:<path>#<heading>   code  <repo>@<sha7>:<path>:<line>
+"""
+import concurrent.futures
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import urllib.request
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+CACHE = pathlib.Path(os.environ.get("JUDO_NG_CACHE") or ROOT / "target/judo-ng")
+SUPER_URL = os.environ.get("JUDO_NG_URL", "git@github.com:BlackBeltTechnology/judo-ng.git")
+MAVEN = os.environ.get("JUDO_MAVEN_REPO", "https://repo1.maven.org/maven2")
+SPARSE_PATTERNS = ["*.md", "*.adoc"]
+INDEX_EXCLUDE = ["**/node_modules/**", "**/target/**", "**/.git/**", "**/openspec/changes/**", "**/archive/**"]
+PLAN_HEADING = re.compile(r"\b(as-is|to-be|gap(\s*\d+)?\s*:|gap\s+\d+|proposal|implementation plan|migration plan)\b", re.I)
+MAX_PER_TARGET = 5
+
+
+# ---------- pure helpers (unit-tested) ----------
+
+def parse_gitmodules(text):
+    repos, cur = [], None
+    for line in text.splitlines():
+        line = line.strip()
+        m = re.match(r'\[submodule "(.+)"\]', line)
+        if m:
+            cur = {"path": m.group(1), "branch": "develop"}
+            repos.append(cur)
+            continue
+        m = re.match(r"(\w+)\s*=\s*(.+)", line)
+        if m and cur is not None:
+            cur[m.group(1)] = m.group(2).strip()
+    for r in repos:
+        r["key"] = r["path"].replace("/", "__")
+        r["name"] = r["path"].rsplit("/", 1)[-1]
+    return [r for r in repos if r.get("url")]
+
+
+def https_url(url):
+    m = re.match(r"git@([^:]+):(.+)", url)
+    return f"https://{m.group(1)}/{m.group(2)}" if m else url
+
+
+def sha_suffix(version):
+    hits = re.findall(r"_([0-9a-f]{7,40})(?=_|$)", version)
+    return hits[-1] if hits else None
+
+
+def is_plan(text):
+    return any(PLAN_HEADING.search(l) for l in text.splitlines() if l.startswith("#"))
+
+
+def source_of_record(path):
+    m = re.match(r"(.+\.[A-Za-z0-9]+)\.AGENTS\.md$", path)
+    return m.group(1) if m else None
+
+
+def _tokens(s):
+    return set(re.split(r"[-_./]", s.lower())) - {"", "judo", "maven", "plugin", "hu", "blackbelt"}
+
+
+def candidate_order(repos, artifact):
+    want = _tokens(artifact)
+    return sorted(repos, key=lambda r: -len(want & _tokens(r["name"])))
+
+
+def match_paths(files, target):
+    if "/" in target:
+        return [f for f in files if f == target or f.endswith("/" + target)]
+    if re.search(r"\.[A-Za-z0-9]+$", target):
+        return [f for f in files if f.rsplit("/", 1)[-1] == target]
+    return [f for f in files if f.rsplit("/", 1)[-1].rsplit(".", 1)[0] == target]
+
+
+# ---------- git / kb plumbing ----------
+
+def url_of(url):
+    return https_url(url) if os.environ.get("JUDO_NG_HTTPS") == "1" else url
+
+
+def git(*a, cwd=None, check=True):
+    r = subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(f"git {' '.join(a)}: {r.stderr.strip()[:300]}")
+    return r.stdout
+
+
+def kb_cli():
+    if os.environ.get("KB_CLI"):
+        return os.environ["KB_CLI"]
+    cands = []
+    try:
+        g = subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()
+        cands += [f"{g}/@blackbelt-technology/pi-dashboard-kb-extension/node_modules/@blackbelt-technology/pi-dashboard-kb/dist/cli.js",
+                  f"{g}/@blackbelt-technology/pi-dashboard-kb/dist/cli.js"]
+    except OSError:
+        pass
+    cands.append(str(pathlib.Path.home() / ".pi/agent/npm/node_modules/@blackbelt-technology/pi-dashboard-kb/dist/cli.js"))
+    for c in cands:
+        if os.path.isfile(c):
+            return c
+    sys.exit("kb CLI not found: set KB_CLI")
+
+
+def load_state():
+    p = CACHE / "state.json"
+    return json.loads(p.read_text()) if p.exists() else {"repos": {}}
+
+
+def save_state(st):
+    CACHE.mkdir(parents=True, exist_ok=True)
+    (CACHE / "state.json").write_text(json.dumps(st, indent=1, sort_keys=True))
+
+
+def superproject_repos():
+    sp = CACHE / "super"
+    if not (sp / ".git").exists():
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        git("clone", "-q", "--filter=blob:none", "--no-checkout", "--depth", "1", url_of(SUPER_URL), str(sp))
+    git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", "HEAD", cwd=sp)
+    sha = git("rev-parse", "FETCH_HEAD", cwd=sp).strip()
+    return parse_gitmodules(git("show", "FETCH_HEAD:.gitmodules", cwd=sp)), sha
+
+
+def sync_repo(r, known):
+    d = CACHE / "repos" / r["key"]
+    url = url_of(r["url"])
+    head = git("ls-remote", url, f"refs/heads/{r['branch']}").split()
+    if not head:  # tracked branch missing: fall back to the remote's default branch
+        m = re.search(r"ref: refs/heads/(\S+)\s+HEAD", git("ls-remote", "--symref", url, "HEAD"))
+        if not m:
+            return r["key"], {"error": f"no branch {r['branch']} and no default branch"}
+        r = dict(r, branch=m.group(1))
+        head = git("ls-remote", url, f"refs/heads/{r['branch']}").split()
+    head = head[0]
+    if known.get("sha") == head and d.exists():
+        return r["key"], dict(known, checked=_now())
+    if not (d / ".git").exists():
+        d.parent.mkdir(parents=True, exist_ok=True)
+        git("clone", "-q", "--filter=blob:none", "--no-checkout", "--depth", "1", "--branch", r["branch"], url, str(d))
+        git("sparse-checkout", "set", "--no-cone", *SPARSE_PATTERNS, cwd=d)
+        git("checkout", "-q", "-f", r["branch"], cwd=d)
+    else:
+        git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", r["branch"], cwd=d)
+        git("checkout", "-q", "-f", "--detach", "FETCH_HEAD", cwd=d)
+    sha = git("rev-parse", "HEAD", cwd=d).strip()
+    return r["key"], {"name": r["name"], "path": r["path"], "url": r["url"], "branch": r["branch"],
+                      "sha": sha, "synced": _now(), "checked": _now()}
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write_plans(st):
+    plans = []
+    for key in st["repos"]:
+        d = CACHE / "repos" / key
+        for p in list(d.rglob("*.md")) + list(d.rglob("*.adoc")):
+            if ".git" in p.parts:
+                continue
+            try:
+                if is_plan(p.read_text(errors="ignore")):
+                    plans.append(str(p.relative_to(CACHE / "repos")))
+            except OSError:
+                pass
+    (CACHE / "plans.txt").write_text("\n".join(sorted(plans)) + "\n")
+    return len(plans)
+
+
+def write_kb_config():
+    cfg = {"sources": [{"kind": "filesystem", "ref": str(CACHE / "repos"), "priority": 0}],
+           "include": ["**/*.md", "**/*.adoc"], "exclude": INDEX_EXCLUDE, "dbPath": str(CACHE / "kb.db")}
+    (CACHE / "kb.json").write_text(json.dumps(cfg, indent=1))
+
+
+def kb(*a):
+    return subprocess.run(["node", kb_cli(), *a, "--config", str(CACHE / "kb.json"), "--cwd", str(CACHE)],
+                          capture_output=True, text=True)
+
+
+# ---------- commands ----------
+
+def cmd_sync(args):
+    only, index, workers = [], True, 8
+    it = iter(args)
+    for a in it:
+        if a == "--only":
+            only.append(next(it))
+        elif a == "--no-index":
+            index = False
+        elif a == "--workers":
+            workers = int(next(it))
+        else:
+            sys.exit(f"unknown argument {a}")
+    repos, super_sha = superproject_repos()
+    if only:
+        repos = [r for r in repos if r["name"] in only or r["key"] in only or r["path"] in only]
+    st = load_state()
+    st["super"] = {"url": SUPER_URL, "sha": super_sha}
+    errors = []
+    with concurrent.futures.ThreadPoolExecutor(workers) as ex:
+        futs = {ex.submit(sync_repo, r, st["repos"].get(r["key"], {})): r for r in repos}
+        for f in concurrent.futures.as_completed(futs):
+            r = futs[f]
+            try:
+                key, rec = f.result()
+            except Exception as e:  # one failing repo never stops the sync
+                key, rec = r["key"], {"error": str(e)[:300]}
+            if "error" in rec:
+                if "not found" in rec["error"].lower() or "could not read" in rec["error"].lower():
+                    rec["error"] = "inaccessible (repository not found or no access)"
+                errors.append(f"{key}: {rec['error']}")
+                st["repos"].setdefault(key, {}).update(error=rec["error"])
+            else:
+                st["repos"][key] = rec
+    st["synced"] = _now()
+    save_state(st)
+    plans = write_plans(st)
+    write_kb_config()
+    ok = sum(1 for v in st["repos"].values() if "sha" in v and "error" not in v)
+    print(f"synced {ok}/{len(repos)} repos docs-only into {CACHE / 'repos'}; {plans} plan docs marked")
+    for e in errors:
+        print("ERROR", e)
+    if index:
+        r = kb("index")
+        print((r.stdout.strip().splitlines() or [""])[-1] if r.returncode == 0 else r.stderr[-500:])
+        if r.returncode:
+            sys.exit(1)
+    sys.exit(1 if errors and not ok else 0)
+
+
+def cmd_status(_):
+    st = load_state()
+    for key, v in sorted(st["repos"].items()):
+        print(f"{key:45} {v.get('sha', '-')[:10]:10} {v.get('synced', '-')}  {v.get('error', '')}")
+    print(f"repos {len(st['repos'])}, last sync {st.get('synced', 'never')}, cache {CACHE}")
+
+
+def _cite_map():
+    st = load_state()
+    plans = set((CACHE / "plans.txt").read_text().split()) if (CACHE / "plans.txt").exists() else set()
+    return st["repos"], plans
+
+
+def cmd_search(args):
+    if not args:
+        sys.exit("usage: judo-ng search \"<terms>\" [--limit N]")
+    repos, plans = _cite_map()
+    r = kb("search", *args, "--no-reindex")
+    for line in r.stdout.splitlines():
+        if line.startswith("[kb]"):
+            continue
+        m = re.match(r"(\s*-?[\d.]+\s+)(\S+)(\s+::.*)", line)
+        if m:
+            path = m.group(2)
+            key, _, rel = path.partition("/")
+            rec = repos.get(key, {})
+            cite = f"{rec.get('name', key)}@{rec.get('sha', '?')[:7]}:{rel}"
+            tag = "[plan] " if path in plans else ""
+            line = f"{m.group(1)}{tag}{path}{m.group(3)}\n       cite: {cite}"
+        print(line)
+    sys.exit(r.returncode)
+
+
+def cmd_get(args):
+    r = kb("get", *args)
+    sys.stdout.write(r.stdout)
+    sys.stderr.write(r.stderr)
+    sys.exit(r.returncode)
+
+
+def _repos_any():
+    st = load_state()
+    if st["repos"]:
+        return [dict(v, key=k) for k, v in st["repos"].items() if v.get("url")]
+    repos, _ = superproject_repos()
+    return repos
+
+
+def cmd_resolve(args):
+    if not args:
+        sys.exit("usage: judo-ng resolve <version> [--artifact name] [--gav g:a:v]")
+    version, artifact, gav = args[0], "", ""
+    if "--artifact" in args:
+        artifact = args[args.index("--artifact") + 1]
+    if "--gav" in args:
+        gav = args[args.index("--gav") + 1]
+    suffix = sha_suffix(version)
+    out = {"version": version, "suffix": suffix}
+    if suffix:
+        repos = candidate_order(_repos_any(), artifact or version)
+
+        def tags(r):
+            try:
+                return r, [l.split("\t")[1] for l in git("ls-remote", "--tags", url_of(r["url"])).splitlines()
+                           if suffix in l and not l.endswith("^{}")]
+            except RuntimeError:
+                return r, []
+        with concurrent.futures.ThreadPoolExecutor(8) as ex:
+            found = dict((r["name"], t) for r, t in ex.map(tags, repos))
+        for r in repos:
+            if found.get(r["name"]):
+                tag = found[r["name"]][0].replace("refs/tags/", "")
+                out.update(repo=r["name"], tag=tag, via="tag")
+                print(json.dumps(out))
+                return
+    if gav:
+        g, a, v = gav.split(":")
+        url = f"{MAVEN}/{g.replace('.', '/')}/{a}/{v}/{a}-{v}.pom"
+        try:
+            pom = urllib.request.urlopen(url, timeout=20).read().decode()
+            scm = re.search(r"<scm>(.*?)</scm>", pom, re.S)
+            if scm:
+                u = re.search(r"<url>(.*?)</url>", scm.group(1))
+                t = re.search(r"<tag>(.*?)</tag>", scm.group(1))
+                out.update(repo=(u.group(1).rstrip("/").rsplit("/", 1)[-1].removesuffix(".git") if u else None),
+                           tag=(t.group(1) if t else None), via="pom-scm", pom=url)
+                if out.get("repo"):
+                    print(json.dumps(out))
+                    return
+        except OSError as e:
+            out["pom_error"] = str(e)[:200]
+    out["unresolved"] = True
+    print(json.dumps(out))
+    sys.exit(1)
+
+
+def _repo_dir(name):
+    st = load_state()
+    for key, v in st["repos"].items():
+        if name in (key, v.get("name"), v.get("path")):
+            return CACHE / "repos" / key, v
+    repos, _ = superproject_repos()
+    r = next((r for r in repos if name in (r["key"], r["name"], r["path"])), None)
+    if not r:
+        sys.exit(f"unknown judo-ng repo {name}")
+    key, rec = sync_repo(r, {})
+    st["repos"][key] = rec
+    save_state(st)
+    return CACHE / "repos" / key, rec
+
+
+def cmd_fetch(args):
+    grep = None
+    if "--grep" in args:
+        i = args.index("--grep")
+        grep = args[i + 1]
+        args = args[:i] + args[i + 2:]
+    if len(args) < 3:
+        sys.exit("usage: judo-ng fetch <repo> <rev> <path|symbol>... [--grep regex]")
+    name, rev, targets = args[0], args[1], args[2:]
+    d, rec = _repo_dir(name)
+    ref = rev if re.fullmatch(r"[0-9a-f]{40}", rev) else (
+        f"refs/tags/{rev}" if git("ls-remote", "--tags", url_of(rec["url"]), rev).strip() else rev)
+    git("fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", ref, cwd=d)
+    sha = git("rev-parse", "FETCH_HEAD", cwd=d).strip()
+    files = git("ls-tree", "-r", "--name-only", sha, cwd=d).splitlines()
+    print(f"{rec['name']}@{sha[:7]} ({rev})")
+    status = 0
+    for t in targets:
+        t = source_of_record(t) or t
+        hits = match_paths(files, t)
+        if not hits:
+            print(f"  {t}: no file at {sha[:7]}")
+            status = 1
+            continue
+        if len(hits) > MAX_PER_TARGET:
+            print(f"  {t}: {len(hits)} files, first {MAX_PER_TARGET} fetched; give a path to narrow")
+        sym = re.escape(t.rsplit("/", 1)[-1].rsplit(".", 1)[0])
+        pat = re.compile(grep or sym)
+        for p in hits[:MAX_PER_TARGET]:
+            body = git("show", f"{sha}:{p}", cwd=d)
+            dst = CACHE / "code" / f"{rec['name']}@{sha[:7]}" / p
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_text(body)
+            print(f"  {rec['name']}@{sha[:7]}:{p}  -> {dst.relative_to(CACHE.parent) if CACHE.parent in dst.parents else dst}")
+            for n, line in enumerate(body.splitlines(), 1):
+                if pat.search(line):
+                    print(f"    {n}: {line.strip()[:200]}")
+    sys.exit(status)
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    cmds = {"sync": cmd_sync, "status": cmd_status, "search": cmd_search, "get": cmd_get,
+            "resolve": cmd_resolve, "fetch": cmd_fetch}
+    if argv[0] not in cmds:
+        sys.exit(f"unknown command {argv[0]}")
+    cmds[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
