@@ -11,3 +11,4 @@
 | `structure-repository-root-layout.md` | Keep the repository root to the files the project template generates plus a few named project folders (docs, specs, environments, scripts); everything that is built or deployed lives under application |
 | `structure-scripts-folder.md` | Keep project utility scripts (i18n checks, data and workbook fixes, report comparisons, cloud helpers) in one root scripts/ folder grouped by topic, with pinned dependencies and a docstring header, ne |
 | `structure-translation-sources.md` | Keep a business-owned translation spreadsheet under one stable path outside application/, extract it into a machine-readable glossary that scripts check the generated locale files against, and treat t |
+| `yaml-pipeline-single-model-build.md` | Replace the per-module tatami workflow and generator plugin executions with one judo-pipeline-maven-plugin run in the model module, configured by pipeline.yaml: every model incl. |

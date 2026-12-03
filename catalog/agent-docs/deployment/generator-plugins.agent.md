@@ -20,6 +20,16 @@ Pull-only condensed map. Source: catalog/agent-docs/deployment/generator-plugins
 - Normalisers hide edits: tab removal joins words (`public<TAB>class` becomes `publicclass`); the `json` preset ignores spaces inside strings.
 - `.generator-ignore` has no `!` negation; any matching `.generator-ignore` up the tree excludes the file, and a child cannot override a parent.
 
+## YAML Pipeline Plugin (`judo-pipeline-maven-plugin`, goal `execute`)
+- One `execute` in the model module (`generate-resources`): `config` (YAML path), `esm`, `modelVersion`, `destination`. Replaces the tatami workflow, both client workflows and (with `generators:`) every module `generate`; edited POMs go into `.generator-ignore`. Observed on `1.1.0.20261128_044353_603b8be0_develop`; the template generates the per-module plugins there. *verify*
+- YAML: `engine`, `parallel`, `stages` (list of `- name: <stage>` objects with `enabled`; `asm2rdbms` has `dialects` as a list of `- name:`; names: `esm2psm`, `psm2asm`, `psm2measure`, `asm2expression`, `asm2query`, `asm2keycloak`, `asm2script`, `script2operation`, `asm2rdbms` + `dialects`, `rdbms2liquibase`, `esm2ui`), `validation` (`enabled`, `framework: zeta`), `properties` (rdbms*), `generators`.
+- Validates ESM/PSM/ASM/expression, **no UI validation** *verify*; `-DdialectList` ignored; `useCache` has no equivalent *verify*. UI model lands in `destination`; UI model modules only copy it.
+- `${...}` reads raw POM properties, so `-DvalidateModels=false` / `-DvalidateChecksum=false` need alias properties (`pipeline.validateModels=${validateModels}`) used in the YAML. Template params once taken from module POMs (`pnpm-version`, node, template versions) must be model-POM properties.
+- Generator keys: `name`, `engine` (`psm`|`ui`), `type`, `uris` (last wins), `classpath` (helpers only), `scanPackages`, `contextAccessor`, `applications`, `targetDirectory`, `templateParameters`, `parameterFiles`, `validateChecksum`.
+- Moving a `generate`: paths relative to the model module (`../<module>/...`); keep `targetDirectory` = old destination; module POMs keep `checksum`/`resetChecksum`/`synchronizeGitignore`; a missing `uris` folder fails the run; helpers from a shared plugin realm (`OperationHelper` in sdk-core `operation`) go under `classpath:`; `generator-parameter.properties` must be in `parameterFiles:`; `Yaml file not defined` warning is harmless.
+- Transforms run in dependent phases (parallel inside a phase); generators start when their input model exists and log `generator <name> timing`. Downstream modules wait for the whole model module. A generator checksum failure now stops the build in the model module.
+- `1.1.0.20261109_220836_a3279ec7_develop`: no files written, `$MODEL_VERSION_PLACEHOLDER$` not replaced, UI model not saved; fixed by `20261128`. *verify*
+
 ## Tatami Workflow Plugins
 - Client `default-workflow`: `saveModels` and `validateModels` default `false`; models are saved only with `saveModels=true` or on failure.
 - Client: `overrides` and `additionalFiles` are accepted but have no effect; an unreadable `mvn:` artifact gives an NPE; EMF save errors are swallowed (`catchError=true`).
