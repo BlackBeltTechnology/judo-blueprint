@@ -25,6 +25,8 @@
 
 - [x] 4.4 Store agent results in code steps (agents return JSONL / markdown outputs; `collect` and `gates` write the files) and check mechanically in `gates` that flags and verify markers were applied; repo-relative `target:` for `collect`. Verify: simulated `collect` redoes malformed and missing verdicts and finalises them as verify; `gates.applied` reports an unapplied strip and missing `*verify*` markers on the rackinspect candidate.
 
+- [x] 4.5 Report builder in `report-lib.ts` (named exports survive the runtime's default-export interop that broke `gates`), and `not-merged.md` built from the generic flags instead of the rewriter's summary. Verify: all handlers and `report-lib` load with `interopDefault: true`; the not-merged list of the rackinspect run lists the 9 strip/reword flags.
+
 ## 5. Ship
 
 - [x] 5.1 Run `check-all` and the full unit suite. Verify: everything passes.

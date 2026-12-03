@@ -1,7 +1,7 @@
 import type { CodeNodeContext } from "@blackbelt-technology/pi-flows";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { abs, git, join, readJsonl, run } from "./lib";
-import { buildReport } from "./report";
+import { buildReport, notMergedFromFlags } from "./report-lib";
 
 type Branch = "pass" | "fix" | "fail";
 interface Input { worktree: string; run_dir: string; project_id: string; iteration: string; not_merged_md: string; evidence_md: string }
@@ -47,7 +47,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
   const dir = abs(ctx.cwd, input.run_dir);
   const wt = abs(ctx.cwd, input.worktree);
   const gatesTxt = join(dir, "gates.txt");
-  writeFileSync(join(dir, "not-merged.md"), String(input.not_merged_md ?? "").trim() + "\n");
+  writeFileSync(join(dir, "not-merged.md"), notMergedFromFlags(dir, input.not_merged_md));
   writeFileSync(join(dir, "evidence.md"), String(input.evidence_md ?? "").trim() + "\n");
   const problems = await applied(ctx.cwd, input.run_dir, wt);
   const dox = await run(join(wt, "skills/judo-blueprint-author/scripts/dox-agents"), [], wt, ctx.signal);
