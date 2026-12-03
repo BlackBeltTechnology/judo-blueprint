@@ -1,8 +1,8 @@
 ---
 title: Code Generation Maven Plugins
 description: ESM and UI generator goals, checksums, Tatami workflow plugins, generation toggles, OpenAPI, Flutter and frontend environment variables.
-aliases: [maven generator goals, regenerate frontend code, checksum ignore, generation toggles, tatami workflow plugin, openapi generation, flutter frontend]
-keywords: [judo-esm-generator-maven-plugin, judo-ui-generator-maven-plugin, judo-tatami-client-workflow-maven-plugin, default-workflow, checksum, OpenAPI, JasperReports]
+aliases: [maven generator goals, regenerate frontend code, checksum ignore, generation toggles, tatami workflow plugin, yaml pipeline, generators in pipeline.yaml, openapi generation, flutter frontend]
+keywords: [judo-esm-generator-maven-plugin, judo-ui-generator-maven-plugin, judo-tatami-client-workflow-maven-plugin, default-workflow, judo-pipeline-maven-plugin, judo-tatami-pipeline, pipeline.yaml, checksum, OpenAPI, JasperReports]
 tags: [domain:deployment, layer:infrastructure, status:platform]
 ---
 
@@ -56,6 +56,94 @@ The normalisers can hide real changes. The tab handling deletes tab characters i
 `.generator-ignore` has no negation. Each line is a plain glob on the file path relative to the folder of that `.generator-ignore`, so a `!` prefix does not re-include a file. A file is excluded when any `.generator-ignore` from its folder up to the project root matches; a deeper file cannot override a parent rule. Narrow the broader pattern instead of negating it.
 
 To keep a file under manual control use `.generator-ignore`; to extend generated POMs use the extension fragments described in [Build Process](./build-process.md#extending-generated-files-via-fragment-overrides).
+
+## YAML Pipeline Plugin (`judo-pipeline-maven-plugin`, goal `execute`)
+
+`hu.blackbelt.judo.tatami:judo-pipeline-maven-plugin` (from `judo-tatami-pipeline`) runs the whole model build of an application from one YAML file: every transformation, the UI model, and optionally the code generators. In an application it replaces the `judo-tatami-workflow-maven-plugin` execution of the model module, the `judo-tatami-client-workflow-maven-plugin` executions of the UI model modules and, when `generators:` is used, the `generate` executions in the sdk, internal, rest, app, frontend and e2e modules. As observed with 1.1.0.20261128_044353_603b8be0_develop, the project template generates the per-module plugins, so an application that switches keeps every POM it edits in `.generator-ignore`. The facts in this section were observed with `1.1.0.20261128_044353_603b8be0_develop`. *verify*
+
+### Mojo configuration
+
+One execution in the model module, phase `generate-resources`, goal `execute`, with these parameters:
+
+| Parameter | Value |
+|---|---|
+| `config` | path of the YAML file, for example `${project.basedir}/pipeline.yaml` |
+| `esm` | the designer model file, `${maven.multiModuleProjectDirectory}/model/<app>.model` |
+| `modelVersion` | the model version |
+| `destination` | output folder of every model, for example `${project.basedir}/target/generated-resources/model` |
+
+The other parameters of the old workflow execution (`dialectList`, `validateModels`, `useCache` and the `rdbms*` naming parameters) move into the YAML; `useCache` has no equivalent. The plugin version is not emitted into the generated application POM, so the model POM defines it as its own property. *verify*
+
+### YAML keys
+
+```yaml
+engine: ZETA
+parallel: true
+stages:                      # list of stage objects, names case-insensitive
+  - name: esm2psm
+    enabled: true
+  - name: asm2rdbms
+    enabled: true
+    dialects:
+      - name: postgresql
+      - name: hsqldb
+  - name: esm2ui
+    enabled: true
+validation:
+  enabled: ${pipeline.validateModels}
+  framework: zeta
+properties:                  # the rdbms* naming parameters
+  rdbmsTablePrefix: ${rdbmsTablePrefix}
+generators: []               # see below
+```
+
+- Stage names: `esm2psm`, `psm2asm`, `psm2measure`, `asm2expression`, `asm2query`, `asm2keycloak`, `asm2script`, `script2operation`, `asm2rdbms`, `rdbms2liquibase`, `esm2ui`.
+- `validation` covers the ESM, PSM, ASM and expression models. There is **no UI validation** step; the client workflow had one. *verify*
+- The dialects are fixed in the YAML: `-DdialectList` has no effect.
+- With `esm2ui` enabled, `<app>-ui.model` and `<app>-ui.json` are written to `destination` together with the server-side models; the UI model modules only copy them (see [transformation pipeline](../model/transformation-pipeline.md#build-with-the-yaml-pipeline)).
+
+### Property resolution and command-line flags
+
+`${...}` in the YAML is filled from the model module's Maven properties as written in the POM, then from Java system properties. A `-D` on the command line does not override a property that the POM defines, so `${validateModels}` in the YAML ignores `-DvalidateModels=false` (quick mode) and `${validateChecksum}` ignores `-DvalidateChecksum=false`. Workaround: an alias property in the model POM, `<pipeline.validateModels>${validateModels}</pipeline.validateModels>` (Maven applies the `-D` inside the value), and `${pipeline.validateModels}` in the YAML; the same for `pipeline.validateChecksum`. Template parameters that the module plugins took from their own module POM (`pnpm-version`, the node version and install folder, template versions) must be defined as properties of the model POM.
+
+### Generators in the pipeline
+
+Each `generators:` entry replaces one `generate` execution of a module POM:
+
+| Key | Meaning |
+|---|---|
+| `name` | unique label, used in the timing log |
+| `engine` | `psm` (input: the PSM model) or `ui` (input: the UI model) |
+| `type` | generator type, for example `psm-sdk-core`, `psm-jaxrs`, `ui-react`, `ui-typescript-rest`, `playwright-e2e` |
+| `uris` | template artifacts (`mvn:` URIs) and override folders; later URIs override earlier ones, as in the module plugin (base artifact first, override folder last) |
+| `classpath` | extra artifacts that supply helper classes only, no templates |
+| `scanPackages` | packages scanned for template helpers |
+| `contextAccessor` | helper class that holds the template context (the jaxrs generator uses `StoredVariableHelper`) |
+| `applications` | UI generators: application names to generate; selects `.generated-files-<application>` |
+| `targetDirectory` | output folder |
+| `templateParameters` | template parameters, as in the old `generate` configuration |
+| `parameterFiles` | property files with more template parameters |
+| `validateChecksum` | checksum check of the generated files |
+
+#### Rules when moving a generate execution
+
+- Relative paths resolve from the model module, so targets are `../<module>/...`. Keep `targetDirectory` exactly the old destination: the `.generator-ignore` and `.generated-files-*` of that folder apply there.
+- The module POMs keep their `checksum`, `resetChecksum` and `synchronizeGitignore` executions; only `generate` moves.
+- A `uris` folder that does not exist fails the run; the module plugin ignored it. List an override folder only when it exists.
+- Helper classes that a module plugin found through a plugin realm shared with another module's execution must be listed under `classpath:`. Example: the sdk-core `impl`, `internal-wrapper` and `empty-custom-operation-osgi` templates call `OperationHelper` (`transferOperationFqName`) from the sdk-core `operation` artifact.
+- The module plugin read `generator-parameter.properties` from its module folder implicitly (for example `tablePageLimit`, `useTableRowHighlighting`); in the pipeline, list the file under `parameterFiles:`.
+- An override folder without a YAML for the generator type logs `[WARNING] Yaml file not defined: <folder>/<type>`; it is harmless.
+
+### Ordering, timing and the Maven reactor
+
+- The transformations run in dependent phases: ESM validation; `esm2psm` and `esm2ui`; PSM validation; `psm2asm` and `psm2measure`; ASM validation; `asm2expression`, `asm2keycloak`, `asm2script` and `asm2rdbms`; expression validation, `script2operation` and `rdbms2liquibase`; `asm2query`. `parallel: true` runs the steps of one phase at the same time.
+- A generator starts as soon as its input model exists (`psm` after `esm2psm`, `ui` after `esm2ui`) and runs in parallel with the remaining transformations, in the same JVM. The log has one line per generator, `generator <name> timing: prepare / wait / engine / files`, and a pipeline timeline.
+- Every module that compiles generated sources waits for the whole model module.
+- A checksum failure of a generator (for example generated frontend files rewritten by the formatter after their checksums were recorded) now fails the model module, so the whole build stops in the first module. `-DvalidateChecksum=false` through the alias property skips the check.
+
+### Known issues of earlier pipeline builds
+
+With `1.1.0.20261109_220836_a3279ec7_develop`, `execute` logged `Models saved to: <destination>` but wrote no file (the mojo saved an empty transformation context), did not replace `$MODEL_VERSION_PLACEHOLDER$` in the ESM model version, and ran `esm2ui` without saving the UI model. None of the three occurs with `1.1.0.20261128_044353_603b8be0_develop`; check `destination` after a build on an older version. *verify*
 
 ## Tatami Workflow Plugins
 

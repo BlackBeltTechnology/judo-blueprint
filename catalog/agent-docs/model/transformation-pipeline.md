@@ -2,7 +2,7 @@
 title: Transformation Pipeline
 description: The JUDO transformation pipeline from ESM to PSM, ASM, RDBMS and Liquibase, server versus client regeneration, in-memory CLI state and the git-restore hazard.
 aliases: [transform model, save or discard model changes, git restore model hazard, derived models generation, transformation layers, regenerate frontend model]
-keywords: [transform, transform --load, save, discard --force, discard --derived, git restore, git stash, cli-generated, judo.sh build, PersistenceThread, .dirty]
+keywords: [transform, transform --load, save, discard --force, discard --derived, git restore, git stash, cli-generated, judo.sh build, PersistenceThread, .dirty, judo-pipeline-maven-plugin, pipeline.yaml]
 tags: [domain:model, layer:model, status:platform]
 ---
 
@@ -73,6 +73,21 @@ The pipeline is split across two execution contexts:
 | **Includes UI?** | The CLI `transform` also runs esm2ui (`<app>-ui.model`; skip with `--skip esm2ui`), but this is not the build's client pipeline | **Yes** |
 
 This split has a consequence: **the CLI-generated UI model is not the build's UI model.** The CLI `transform` runs esm2ui on the in-memory ESM and writes `<app>-ui.model` into `cli-generated/`, but the React code is generated only by the client-side build. After any ESM change that affects forms, tables, views, menu items, or actor UI scaffolding, `./judo.sh build -f` must run before the generated frontend reflects it.
+
+### Build with the YAML pipeline
+
+An application that builds with the YAML pipeline (`judo-pipeline-maven-plugin`, see [generator plugins](../deployment/generator-plugins.md#yaml-pipeline-plugin-judo-pipeline-maven-plugin-goal-execute)) has no client-side pipeline. One run in `application/model` builds every model, the UI model included, into `application/model/target/generated-resources/model`:
+
+| | Build (YAML pipeline) | CLI `transform` |
+|---|---|---|
+| **Runs** | `judo-pipeline-maven-plugin:execute`, configured by `application/model/pipeline.yaml` | the CLI's own transformation of the in-memory ESM |
+| **Writes** | PSM, ASM, RDBMS, Measure, Expression, Script, Operation, Keycloak, Liquibase **and** `<app>-ui.model` / `<app>-ui.json` | `cli-generated/` |
+| **Includes UI?** | **Yes** | esm2ui into `cli-generated/` only |
+
+- `frontend-react/model` and `e2e/model` transform nothing: they copy `<app>-ui.model` and `<app>-ui.json` from the pipeline output (`maven-resources-plugin`), ordered in the reactor by a dependency on the model module.
+- The backend model bundle must not ship the UI files: `Include-Resource` `/model=${basedir}/target/generated-resources/model;filter:=!*-ui.*`.
+- The React, TypeScript REST and e2e code generators can run in the same pipeline (`generators:`). With 1.1.0.20261128_044353_603b8be0_develop, the template's frontend-only build (`./judo.sh build -f`) installs only `frontend-react`, which then copies a stale UI model; an application on the pipeline must install the model module first.
+- As observed with 1.1.0.20261128_044353_603b8be0_develop, CLI `transform` does not refresh the build's UI model. After a UI-affecting ESM change, a build that runs the model module must run before the UI model and the generated frontend are current.
 
 ## In-memory state model
 
