@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""path-lint: no machine-specific paths in skills, prompts and flows.
+
+Usage: path-lint [--root <dir>] [<subdir>...]   (default subdirs: skills .pi/skills .pi/flows)
+Fails (exit 1) on a home directory path (/Users/<name>, /home/<name>) or a personal checkout
+location (a Projects folder below the home directory) in any text file below the subdirs, printing <file>:<line>.
+Use repository-relative paths or an environment variable (JUDO_NG_CACHE, JUDO_APP_DIR, ...).
+"""
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+# Built from parts so this file does not match itself.
+BAD = re.compile("(/" + "Users/[A-Za-z0-9._-]+|/" + "home/[A-Za-z0-9._-]+|~" + "/Projects)")
+SKIP_DIRS = {".git", "node_modules", "__pycache__"}
+
+
+def main(argv):
+    root, subdirs = ROOT, []
+    i = 0
+    while i < len(argv):
+        if argv[i] == "--root":
+            root = pathlib.Path(argv[i + 1])
+            i += 2
+            continue
+        if argv[i] in ("-h", "--help"):
+            print(__doc__)
+            return 0
+        subdirs.append(argv[i])
+        i += 1
+    subdirs = subdirs or ["skills", ".pi/skills", ".pi/flows"]
+    bad = 0
+    for sd in subdirs:
+        base = root / sd
+        if not base.exists():
+            continue
+        for p in sorted(base.rglob("*")):
+            if not p.is_file() or SKIP_DIRS & set(p.relative_to(root).parts):
+                continue
+            try:
+                text = p.read_text()
+            except (UnicodeDecodeError, OSError):
+                continue
+            for n, line in enumerate(text.splitlines(), 1):
+                m = BAD.search(line)
+                if m:
+                    bad += 1
+                    print(f"{p.relative_to(root)}:{n}: {m.group(0)}")
+    print(f"path-lint: {bad} machine-specific path(s)" if bad else "path-lint: clean")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

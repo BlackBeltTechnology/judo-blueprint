@@ -5,12 +5,13 @@ Usage:
   sweep-prepare <project> [--src DIR] [--branch develop] [--sha SHA] [--json]
   sweep-prepare --clean [--dry-run]       remove sweep worktrees whose branch is merged into HEAD
 
-<project> must be a .pi/skills/judo-catalog-maintain/references/PROJECTS.md row. The source is a local checkout (--src, default ~/Projects/**/<project>);
+<project> must be a .pi/skills/judo-catalog-maintain/references/PROJECTS.md row. The source is a local checkout (--src, else a search below $JUDO_PROJECTS_DIR for <project>);
 the script resolves <branch> there to a SHA (use --sha to pin) and adds a DETACHED worktree at W/src.
 It never fetches, clones over the network, or pushes. Re-running reuses existing worktrees (resume).
 """
 import argparse
 import json
+import os
 import pathlib
 import shutil
 import sys
@@ -20,7 +21,9 @@ from _sweep import ROOT, SWEEP, die, git, load_state, registry, save_state, work
 
 
 def find_checkout(project):
-    home = pathlib.Path.home() / "Projects"
+    if not os.environ.get("JUDO_PROJECTS_DIR"):
+        return None
+    home = pathlib.Path(os.environ["JUDO_PROJECTS_DIR"]).expanduser()
     for p in sorted(home.glob(f"**/{project}"), key=lambda x: len(x.parts)):
         if (p / ".git").exists() and len(p.relative_to(home).parts) <= 3:
             return p

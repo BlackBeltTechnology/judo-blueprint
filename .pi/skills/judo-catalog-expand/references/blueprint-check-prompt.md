@@ -15,7 +15,7 @@ Work file by file. Read each target file once (`kb_get` per section, or read it)
 - `unverified`: you can't settle it with a quick check. Do not write.
 
 Rules for `applied`:
-1. The source of truth is the judo-ng code (`target/judo-ng-read/wt/<group>__<repo>/`, read-only) and the corrected agent-docs (`catalog/agent-docs`, via `kb_search` then `kb_get`). For `confirmed` items the agent-docs already hold the checked fact: link to it (`../../agent-docs/...`) and align with it. For unconfirmed items, open the cited code line first (at most ~3 lookups).
+1. The source of truth is judo-ng (judo-ng through `skills/judo-catalog-maintain/scripts/judo-ng` (read-only, never pulled whole; the parent ran `judo-ng sync`): `judo-ng search "<terms>"` over the docs of every subrepo first (`[plan]` hits are pointers, not evidence), then `judo-ng fetch <repo> <rev> <path|symbol>` for only the code file a hit names; cite `repo@sha:path#heading` or `repo@sha:path:line`) and the corrected agent-docs (`catalog/agent-docs`, via `kb_search` then `kb_get`). For `confirmed` items the agent-docs already hold the checked fact: link to it (`../../agent-docs/...`) and align with it. For unconfirmed items, open the cited code line first (at most ~3 lookups).
 2. Never delete or shorten correct content. Never rename, reorder or remove a heading. Never touch `AGENTS.md` or a ```mermaid block (a diagram fix goes in the ledger `change` as a proposal). Frontmatter: append only.
 3. Platform facts only. No project or client names, no business-domain words, no session or round references. Use neutral `<app>`, `<Entity>`, `<Actor>`.
 4. If you change a statement summarised in the file's `.agent.md` companion, correct the companion line too.

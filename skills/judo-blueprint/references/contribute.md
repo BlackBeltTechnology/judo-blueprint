@@ -1,6 +1,6 @@
 # Contribute from your project: your own catalog branch
 
-The catalog grows from use. Each JUDO project works on its own branch of this repository, `project/<project-id>`. Your project's kb reads that branch, so your agents see your additions immediately. The maintainer merges what passes the [merge criteria](../../judo-catalog-maintain/references/merge-criteria.md) into `develop`, and new projects branch from `develop`. No separate consent step: pushing to your project branch is the contribution.
+The catalog grows from use. Each JUDO project works on its own branch of this repository, `project/<project-id>`. Your project's kb reads that branch, so your agents see your additions immediately. The maintainer merges what passes the [merge criteria](../../judo-catalog-maintain/references/merge-criteria.md) into `develop` with the `/judo:branch-merge` flow, and new projects branch from `develop`. No separate consent step: pushing to your project branch is the contribution.
 
 ```mermaid
 flowchart LR
@@ -47,13 +47,29 @@ When your agent (or you) hits something the catalog does not answer, add it in y
 
 | You found | Do this |
 |---|---|
-| A platform fact is missing or wrong | Edit `catalog/agent-docs/...`. Add evidence: a judo-ng `repo@sha:path:line`, or a reproducible check. Unproven: write *verify*. |
+| A platform fact is missing or wrong | Edit `catalog/agent-docs/...`. Add evidence (see [Cite judo-ng](#cite-judo-ng)): a judo-ng behaviour doc `repo@sha:path#heading`, code `repo@sha:path:line`, or a reproducible check. Unproven: write *verify*. |
 | A pattern your project uses that the catalog lacks | New entry with the `judo-blueprint-author` skill (frontmatter, Mermaid structure diagram drawn from your model). |
 | An existing entry your project also uses | Add your project to `projects:`, a real path to `evidence:`, the `project:` tag; recompute `status`. This is how entries become `established`. |
 | Your method differs from an entry | Do not overwrite the entry's method. Add it under `## Variations`, or as a new entry listed in `alternatives:` of both. Overwrite only when the existing text is wrong, with evidence. |
 | An entry is wrong for your case | Fix the claim and add the evidence that shows why; keep the rest. |
 
-Write generically: no project names or client business words in the body (`entry-lint` rejects project names). Your project appears only in `projects:`, `evidence:` and `project:` tags.
+Write generically: no project names or client business words in the body (`entry-lint` rejects project names). Your project appears only in `projects:`, `evidence:` and `project:` tags. Only generic knowledge is merged into `develop`: build times measured on your project, facts that hold only for your project, and practices no other project could apply stay in your branch.
+
+### Cite judo-ng
+
+You need no judo-ng checkout. The evidence tool fetches judo-ng's docs only (every subrepo, `*.md` and `*.adoc`) and single code files on demand:
+
+```bash
+J=skills/judo-catalog-maintain/scripts/judo-ng
+$J sync                                          # docs of every subrepo, indexed into target/judo-ng/kb.db
+$J search "CheckRdbmsModelCompatibility incremental"   # docs first; each hit prints its citation
+$J fetch judo-meta-rdbms develop CheckRdbmsModelCompatibility   # one code file, matching lines numbered
+$J resolve 1.0.2.20261124_070921_242c772b_develop           # a build version -> repo and tag
+```
+
+- A behaviour doc (a per-file `AGENTS.md`, an `openspec/specs` file, a reference page) is evidence: cite `repo@sha:path#heading`.
+- A hit marked `[plan]`, a change proposal or an archive is not evidence; follow it to the code and cite `repo@sha:path:line`.
+- Cite the version your claim is about (`resolve`), not the latest branch head, when the behaviour changed between versions.
 
 ## 4. Check, commit, push, re-index
 

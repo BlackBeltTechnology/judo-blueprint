@@ -6,7 +6,7 @@ Sources (read-only):
 - Session dump helper: `.pi/skills/judo-catalog-expand/scripts/session-dump <SESSION.jsonl> START END` prints session JSONL lines START..END. `session:L<n>` evidence may be a session line OR a line in the chunk text file (`<WORK>/chunks/cNN_L<a>-<b>.txt`, chunk id = prefix of the claim id). Check whichever matches.
 - Application repo <APP_DIR>: GAPS.md, TRACE.md, git log/show, source files.
 - Catalog: kb_search + kb_get FIRST (never the `kb` CLI), then grep catalog/ if needed.
-- judo-ng read-only clones under target/judo-ng-read/wt for platform-bug claims (check briefly; do not spend long).
+- judo-ng for platform-bug claims: judo-ng through `skills/judo-catalog-maintain/scripts/judo-ng` (read-only, never pulled whole; the parent ran `judo-ng sync`): `judo-ng search "<terms>"` over the docs of every subrepo first (`[plan]` hits are pointers, not evidence), then `judo-ng fetch <repo> <rev> <path|symbol>` for only the code file a hit names; cite `repo@sha:path#heading` or `repo@sha:path:line` (check briefly; do not spend long).
 - Existing records: openspec/changes/archive/2026-11-16-restructure-blueprints-for-kb/judo-doc-problems.md and judo-knowledge-check-developer-corrections.md (already-known issues).
 
 For EACH claim decide:

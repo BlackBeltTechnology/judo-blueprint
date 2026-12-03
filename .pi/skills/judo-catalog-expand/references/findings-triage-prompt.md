@@ -4,7 +4,7 @@ Use for raw findings that no agent-doc file was routed to (`findings-ledger rout
 
 ---
 
-You triage judo-ng review findings for the JUDO catalog in `~/Projects/judo-blueprint`. Do not edit any catalog file. You only classify.
+You triage judo-ng review findings for the JUDO catalog in this repository. Do not edit any catalog file. You only classify.
 
 Input: `{IN}`. One finding per line: `id | kind | repo | path:line | claim: <what the judo-ng doc or spec says> | fact: <what the code does>`. `kind` is `doc` (doc contradicts code), `bug` (spec contradicts code) or `dox` (index file contradicts code).
 
@@ -15,7 +15,7 @@ For EVERY input line, write exactly one JSON line to `{OUT}/verdicts-{PART}.json
 - `not-platform`: framework internals that an application developer never sees, such as module internals, judo-ng's own build or CI, its docs site, contributor workflow, or Eclipse/EMF plumbing.
 - `duplicate`: same fact as another line in this input that you keep.
 
-Judge from the line text. Open the source only when the line alone can't decide it. Clones live in `~/Projects/judo-blueprint/target/judo-ng-read/wt/<repo with / as __>/`.
+Judge from the line text. Open the source only when the line alone can't decide it. Use judo-ng through `skills/judo-catalog-maintain/scripts/judo-ng` (read-only, never pulled whole; the parent ran `judo-ng sync`): `judo-ng search "<terms>"` over the docs of every subrepo first (`[plan]` hits are pointers, not evidence), then `judo-ng fetch <repo> <rev> <path|symbol>` for only the code file a hit names; cite `repo@sha:path#heading` or `repo@sha:path:line`.
 
 For each `keep`, also write one line to `{OUT}/kept-{PART}.jsonl`:
 `{"id":"R....","target":"catalog/agent-docs/<area>/<file>.md","fact":"<correct platform fact, neutral wording, no project or customer names>","evidence":"<repo>:<path>:<line>","already_documented":true|false}`

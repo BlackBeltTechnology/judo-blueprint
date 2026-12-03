@@ -6,7 +6,7 @@ Work in the judo-blueprint repository root. Your batch: `<WORK>/batches/<BATCH>.
 
 1. Find the target section (`kb_search` / `kb_get`; fall back to rg/read only if kb fails).
 2. Quick-check the claim, at most ~3 lookups:
-   - judo-ng source, read-only: `target/judo-ng-read/wt/<group>__<repo>/` (`ls` it); open the cited lines.
+   - judo-ng source: judo-ng through `skills/judo-catalog-maintain/scripts/judo-ng` (read-only, never pulled whole; the parent ran `judo-ng sync`): `judo-ng search "<terms>"` over the docs of every subrepo first (`[plan]` hits are pointers, not evidence), then `judo-ng fetch <repo> <rev> <path|symbol>` for only the code file a hit names; cite `repo@sha:path#heading` or `repo@sha:path:line`; open the cited lines.
    - CLI: `java -jar target/judo-cli.jar <cmd> --help`, or try it on a /tmp copy of `tests/fixtures/Sandbox.model`. Never touch a repo model.
    - Developer decisions (knowledge-check K/R ids) need no code check unless code clearly contradicts them.
 3. Status: `applied` | `already-correct` | `unverified` (not confirmed quickly: do NOT write) | `rejected` (code contradicts) | `not-platform` (project/domain-specific, tooling or framework-internal) | `handoff` (file owned by another batch: give file and exact `proposed` text).

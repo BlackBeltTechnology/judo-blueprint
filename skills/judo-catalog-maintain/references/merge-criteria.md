@@ -6,8 +6,8 @@ Project branches (`project/<project-id>`) are where the catalog grows. The maint
 
 1. **Gates pass** on the branch, merged with current `develop`: `check-all` (entry-lint, spec-check, claim-check, dox-agents, projects, kb-eval).
 2. **Scope:** catalog changes touch only `catalog/**` and the project's own row in `PROJECTS.md`. Changes to `skills/`, `.pi/`, `tests/` or CI are a separate review, never merged with catalog content.
-3. **Platform truth:** a new or changed platform claim in `agent-docs/` or an entry has evidence (judo-ng `repo@sha:path:line`, or a reproducible check), or says *verify*. An entry never contradicts `agent-docs`.
-4. **Generic:** no project names, client business words or single-project facts in bodies. Project only in `projects:`, `evidence:`, `project:` tags.
+3. **Platform truth:** a new or changed platform claim in `agent-docs/` or an entry has evidence, or says *verify*. Evidence is a judo-ng behaviour doc (`repo@sha:path#heading`: per-file `AGENTS.md`, `openspec/specs`, reference docs), judo-ng code (`repo@sha:path:line`), or a reproducible check. Docs are checked first; code only where the docs do not decide. Plans, change proposals and archives are never evidence. An entry never contradicts `agent-docs`.
+4. **Generic only:** only knowledge other projects can reuse is merged. No project names, client business words, project measurements or project-only facts in bodies; project only in `projects:`, `evidence:`, `project:` tags. A practice that only fits the contributing project stays in its branch. Generality decides, not the number of projects: a reusable practice backed by one project merges as `single-project`.
 5. **Real evidence:** the contributing project's evidence is a path that exists in its repository (at the swept or stated SHA), not `unrecorded`.
 6. **No model files:** structure diagrams are plain Mermaid; no `.model` file is added anywhere in the repo.
 7. **No loss:** a change does not delete another project's citation, variation or entry unless it is shown wrong, with evidence.
@@ -27,6 +27,16 @@ Project branches (`project/<project-id>`) are where the catalog grows. The maint
 **Two branches change the same entry:** keep both projects' evidence; merge different methods as variations. When the two claims contradict, the one backed by agent-docs or judo-ng evidence wins; the other is noted under *When to avoid* or dropped with a reason in the merge commit.
 
 ## How the maintainer merges
+
+Run the flow from a clean `develop`:
+
+```
+/judo:branch-merge project/<id>
+```
+
+It syncs the judo-ng docs index (`skills/judo-catalog-maintain/scripts/judo-ng`, docs only, never the whole of judo-ng), splits the branch into claims (`branch-claims`), has review agents judge every claim (docs first, then the one code file the docs point at) and flag project-specific content, lets a coding agent build a generic-only candidate on the local branch `merge/<id>`, runs `check-all` in a bounded fix loop, and asks before merging into local `develop`. The report is `target/branch-merge/<id>/REPORT.md`. It never pushes.
+
+The classified diff on its own:
 
 ```bash
 skills/judo-catalog-maintain/scripts/branch-review                  # all project/* branches ahead of develop

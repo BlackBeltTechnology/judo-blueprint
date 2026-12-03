@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""branch-claims: split a contribution branch's catalog changes into claims for the merge flow.
+
+Usage:
+  branch-claims <branch> [--base develop] [--repo <path>] [--out <dir>]
+
+Writes to <dir> (default target/branch-merge/<project-id>/):
+  claims.jsonl   one claim per changed heading block of an agent-doc, one per changed entry file:
+                 {id, kind: doc|entry, file, heading, text}
+  batch-a.jsonl, batch-b.jsonl   claims split into two balanced batches (files kept together)
+  files.json     changed catalog files with git status
+Read-only for the repository. `.agent.md` companions and generated AGENTS.md indexes are skipped:
+companions are regenerated from the corrected text, indexes by dox-agents.
+"""
+import hashlib
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+
+
+def git(repo, *a):
+    r = subprocess.run(["git", *a], cwd=repo, capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"git {' '.join(a)}: {r.stderr.strip()}")
+    return r.stdout
+
+
+def ref_of(repo, branch):
+    for r in (branch, f"origin/{branch}"):
+        if subprocess.run(["git", "rev-parse", "--verify", "-q", r], cwd=repo, capture_output=True).returncode == 0:
+            return r
+    sys.exit(f"unknown branch {branch}")
+
+
+def added_lines(repo, base, ref, path):
+    out, added = git(repo, "diff", "-U0", base, ref, "--", path), set()
+    for m in re.finditer(r"^@@ -\S+ \+(\d+)(?:,(\d+))? @@", out, re.M):
+        start, count = int(m.group(1)), int(m.group(2) or 1)
+        added.update(range(start, start + count))
+    return added
+
+
+def heading_blocks(text, added):
+    """Map added non-heading lines to their heading path (level 2 and deeper), outside front matter."""
+    lines, blocks, stack, fm = text.splitlines(), {}, [], False
+    for n, line in enumerate(lines, 1):
+        if n == 1 and line.strip() == "---":
+            fm = True
+            continue
+        if fm:
+            fm = line.strip() != "---"
+            continue
+        m = re.match(r"(#{1,6})\s+(.*)", line)
+        if m:
+            level = len(m.group(1))
+            stack = [s for s in stack if s[0] < level] + [(level, m.group(2).strip())]
+            continue
+        if n in added and line.strip():
+            path = " > ".join(h for lvl, h in stack if lvl >= 2)
+            blocks.setdefault(path, []).append(line.rstrip())
+    return blocks
+
+
+def cid(*parts):
+    return "C" + hashlib.sha1("\x00".join(parts).encode()).hexdigest()[:8]
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return
+    branch, base, repo, out = argv[0], "develop", ROOT, None
+    i = 1
+    while i < len(argv):
+        if argv[i] == "--base":
+            base = argv[i + 1]
+        elif argv[i] == "--repo":
+            repo = pathlib.Path(argv[i + 1])
+        elif argv[i] == "--out":
+            out = pathlib.Path(argv[i + 1])
+        else:
+            sys.exit(f"unknown argument {argv[i]}")
+        i += 2
+    ref = ref_of(repo, branch)
+    mb = git(repo, "merge-base", ref_of(repo, base), ref).strip()
+    out = out or ROOT / "target/branch-merge" / branch.rsplit("/", 1)[-1]
+    out.mkdir(parents=True, exist_ok=True)
+    files = [l.split("\t") for l in git(repo, "diff", "--name-status", mb, ref, "--", "catalog/").splitlines()]
+    claims = []
+    for st, path in ((f[0], f[-1]) for f in files):
+        name = path.rsplit("/", 1)[-1]
+        if st.startswith("D") or not path.endswith(".md") or name == "AGENTS.md" or name.endswith(".agent.md"):
+            continue
+        text = git(repo, "show", f"{ref}:{path}")
+        added = added_lines(repo, mb, ref, path)
+        if path.startswith("catalog/agent-docs/"):
+            for heading, body in heading_blocks(text, added).items():
+                claims.append({"id": cid(path, heading), "kind": "doc", "file": path, "heading": heading,
+                               "text": "\n".join(body)})
+        else:
+            body = [l for h, b in heading_blocks(text, added).items() for l in b]
+            claims.append({"id": cid(path, ""), "kind": "entry", "file": path, "heading": "",
+                           "status": "new" if st.startswith("A") else "changed", "text": "\n".join(body)})
+    (out / "claims.jsonl").write_text("".join(json.dumps(c) + "\n" for c in claims))
+    groups = {}
+    for c in claims:
+        groups.setdefault(c["file"], []).append(c)
+    a, b = [], []
+    for g in sorted(groups.values(), key=len, reverse=True):
+        (a if len(a) <= len(b) else b).extend(g)
+    for nm, batch in (("batch-a.jsonl", a), ("batch-b.jsonl", b)):
+        (out / nm).write_text("".join(json.dumps(c) + "\n" for c in batch))
+    (out / "files.json").write_text(json.dumps([{"status": f[0], "path": f[-1]} for f in files], indent=1))
+    print(f"{len(claims)} claims ({sum(c['kind'] == 'doc' for c in claims)} doc, "
+          f"{sum(c['kind'] == 'entry' for c in claims)} entry) from {len(files)} files -> {out}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
