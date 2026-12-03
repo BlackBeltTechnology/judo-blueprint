@@ -37,8 +37,10 @@
 
 ## 6. First run
 
-- [ ] 6.1 On a clean `develop`, run `/judo:branch-merge` for `project/rackinspect`. Verify: the `target/branch-merge/rackinspect/REPORT.md` report lists a verdict with a citation or *verify* for every claim, plus the fetched paths and what was not merged. Approval at the fork stays with the user.
+- [x] 6.1 On a clean `develop`, run `/judo:branch-merge` for `project/rackinspect`. Verify: the `target/branch-merge/rackinspect/REPORT.md` report lists a verdict with a citation or *verify* for every claim, plus the fetched paths and what was not merged. Approval at the fork stays with the user.
 
 ## Workflow follow-up
+
+- First run result (`584dc0c`): 21 statements, 11 supported, 1 contradicted (the `stages:` YAML shape, corrected), 9 *verify*; 10 project-specific items held back; one validator miss (property resolution) corrected at the approval review. The flow ran prepare through gates in-session; after the gate fix, gates, merge and report were run with the same handler code in a fresh Node process because pi-flows imports handlers with a plain `import()`, which Node caches for the life of the pi process (edited handlers need a pi reload). Report this to pi-flows.
 
 - Archive the change after the first run with `/opsx-archive`.

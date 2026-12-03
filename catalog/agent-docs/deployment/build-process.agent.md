@@ -173,6 +173,12 @@ Pull-only condensed map. Source: catalog/agent-docs/deployment/build-process.md.
 - `./judo.sh reckless`: Maven caching, validation disabled, non-essential checks skipped, incremental compile.
 - Use for prototyping and small iterations. Not for production builds, breaking changes, or final testing.
 
+### Full build with the YAML pipeline
+
+- `judo-pipeline-maven-plugin` in the model module does steps 2, 3 and the generation of step 5 in one run; later modules only compile and package.
+- `-q` / `-i` / reckless reach it only via alias properties `pipeline.validateModels` / `pipeline.validateChecksum`; `-DuseCache`, `-DdialectList` have no effect. *verify*
+- Generator checksum failure stops the build in the model module (rerun `-i` if the files are untracked).
+
 ## Maven Configuration
 
 ### Distribution Repository
