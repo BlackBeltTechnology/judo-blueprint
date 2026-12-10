@@ -46,7 +46,7 @@ export function ourTurn(s: Snapshot, login: string): { turn: boolean; reason: st
     return { turn: true, reason: "threads answered" };
   }
   if (s.requests.some((d) => Date.parse(d) > since)) return { turn: true, reason: "re-review requested" };
-  if (s.comments.some((c) => c.author !== login && Date.parse(c.createdAt) > since && /^\s*\/judo-review\b/.test(c.body))) {
+  if (s.comments.some((c) => Date.parse(c.createdAt) > since && /^\s*\/judo-review\b/.test(c.body))) {
     return { turn: true, reason: "/judo-review comment" };
   }
   return { turn: false, reason: "waiting for contributor" };

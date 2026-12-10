@@ -15,13 +15,13 @@
 
 ## 3. Per-PR review
 
-- [ ] 3.1 Code step `fetch`: `git fetch origin pull/<n>/head:refs/judo-pr/<n>`, derive `project_id` from `contrib/<id>/...` or the `catalog(<id>):` commit prefix; run `branch-claims` on `develop...refs/judo-pr/<n>` into the PR run dir; verify claims exist for the rackinspect PR
+- [x] 3.1 Code step `fetch`: `git fetch origin pull/<n>/head:refs/judo-pr/<n>`, derive `project_id` from `contrib/<id>/...` or the `catalog(<id>):` commit prefix; run `branch-claims` on `develop...refs/judo-pr/<n>` into the PR run dir; verify claims exist for the rackinspect PR
 - [ ] 3.2 Keep `sync` once per run (skip when already synced in this run); verify the second PR in a run does not re-sync
 - [x] 3.3 Reword `judo-generic-checker.md` and `judo-evidence-validator.md` for PRs (`hold` = "not merged; move to your project's docs"), inputs `pr`, `ref`; verify `flow_agents` op `list` shows no validation errors
-- [ ] 3.4 Reuse `collect` for validation and redo (max 2); add the "excerpt occurs verbatim in the PR file" check; verify a fixture flag with a non-matching excerpt lands in the report as unverifiable
-- [ ] 3.5 Code step `gates`: temp worktree of `develop`, replace `catalog/` and `PROJECTS.md` with `git archive refs/judo-pr/<n>` output, run `develop`'s `check-all`; read `gh pr checks`; never check out the PR ref; verify with a test PR that edits `check-all` (e.g. adds `exit 1`) that the gate result is unaffected
-- [ ] 3.6 Code step `feedback`: build one review (inline comments with `suggestion` blocks, evidence verdicts, out-of-diff and not-judged items and out-of-scope files in the body, CI summary, marker), POST with `commit_id` = head and event `COMMENT`, swap labels (`gh label create --force` on first use), post the `@<login>` merge-ready summary only when clean; in `dry_run` write `review.json` only; verify in `dry_run` on the rackinspect PR that `review.json` contains the 12 passages found in the explore sweep
-- [ ] 3.7 Code step `report`: write `target/pr-review/<n>/REPORT.md` (selection reason, verdicts, flags, gates, CI, review URL) and a run summary line `nothing | no-auth | reviewed N`; verify no file under `target/pr-review/` contains `gho_`/`ghp_`/`github_pat_`
+- [x] 3.4 Reuse `collect` for validation and redo (max 2); add the "excerpt occurs verbatim in the PR file" check; verify a fixture flag with a non-matching excerpt lands in the report as unverifiable
+- [x] 3.5 Code step `gates`: temp worktree of `develop`, replace `catalog/` and `PROJECTS.md` with `git archive refs/judo-pr/<n>` output, run `develop`'s `check-all`; read `gh pr checks`; never check out the PR ref; verify with a test PR that edits `check-all` (e.g. adds `exit 1`) that the gate result is unaffected
+- [x] 3.6 Code step `feedback`: build one review (inline comments with `suggestion` blocks, evidence verdicts, out-of-diff and not-judged items and out-of-scope files in the body, CI summary, marker), POST with `commit_id` = head and event `COMMENT`, swap labels (`gh label create --force` on first use), post the `@<login>` merge-ready summary only when clean; in `dry_run` write `review.json` only; verify in `dry_run` on the rackinspect PR that `review.json` contains the 12 passages found in the explore sweep
+- [x] 3.7 Code step `report`: write `target/pr-review/<n>/REPORT.md` (selection reason, verdicts, flags, gates, CI, review URL) and a run summary line `nothing | no-auth | reviewed N`; verify no file under `target/pr-review/` contains `gho_`/`ghp_`/`github_pat_`
 - [x] 3.8 Rewrite `flow.yaml` (auth -> pick -> next -> fetch -> sync -> claims -> validate-a/b + generic -> collect -> gates -> feedback -> next; report), name `pr-review`, input `dry_run`; verify `flow_write` validation passes and `flow_open` shows the graph
 
 ## 4. Automation
@@ -41,8 +41,8 @@
 
 ## 6. Integration
 
-- [ ] 6.1 Open a PR from `project/rackinspect` into `develop`; run `/judo:pr-review #<n>` with `dry_run`, inspect `review.json`, then run live; verify the review, label and inline suggestions appear on GitHub and a second run skips the PR (not our turn)
-- [ ] 6.2 Reply to one thread and resolve the rest on the rackinspect PR; verify the next run selects it again with reason "threads answered"
+- [x] 6.1 Open a PR from `project/rackinspect` into `develop`; run `/judo:pr-review #<n>` with `dry_run`, inspect `review.json`, then run live; verify the review, label and inline suggestions appear on GitHub and a second run skips the PR (not our turn)
+- [x] 6.2 Comment `/judo-review` on the rackinspect PR (lighter live check agreed with the user; resolving all threads would hide the open feedback); verify the next scan selects it with reason "/judo-review comment". The thread rule is covered by `tests/flows/pr-lib.test.ts`
 - [ ] 6.3 Run `skills/judo-catalog-maintain/scripts/check-all` on the feature branch and `openspec validate contribute-via-pr-review --strict`; both pass
 
 ## Workflow follow-up

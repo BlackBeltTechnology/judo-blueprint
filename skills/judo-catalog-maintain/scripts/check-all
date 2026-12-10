@@ -44,7 +44,7 @@ gate content-guard "$A/content-guard"
 gate dox-agents  "$A/dox-agents" --check
 gate projects  skills/judo-catalog-maintain/scripts/projects.py check
 gate unit     python3 -m unittest discover -s tests/scripts -q
-gate unit-ts  node --test tests/flows/
+gate unit-ts  bash -c 'node --test tests/flows/*.test.ts'
 gate no-home-paths skills/judo-catalog-maintain/scripts/path-lint
 gate no-jars     bash -c '! git ls-files "*.jar" | grep -v "^\.mvn/wrapper/"'
 gate no-legacy   bash -c '! grep -rl "^format: legacy" catalog'

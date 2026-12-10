@@ -74,6 +74,8 @@ test("/judo-review comment after our review", () => {
   const c = { author: "contrib", body: "/judo-review please", createdAt: "2026-12-02T09:00:00Z" };
   assert.deepEqual(ourTurn(snap({ comments: [c] }), ME), { turn: true, reason: "/judo-review comment" });
   assert.equal(ourTurn(snap({ comments: [{ ...c, createdAt: "2026-11-01T00:00:00Z" }] }), ME).turn, false);
+  assert.equal(ourTurn(snap({ comments: [{ ...c, author: ME }] }), ME).turn, true, "the command counts from anyone, also the maintainer");
+  assert.equal(ourTurn(snap({ comments: [{ ...c, body: "see /judo-review later" }] }), ME).turn, false, "only at the start");
 });
 
 test("latest of several reviews is used", () => {
