@@ -1,7 +1,7 @@
 name: pr-review
-description: Review open catalog pull requests into develop (judo-ng evidence, generic-only) and post the result as GitHub feedback; judges replies and resolves settled threads, applies only suggestions accepted by resolving their thread without a reply, loops until no PR is pending, never merges. Task - empty (scan every PR that is our turn), "#<n>" (one PR), plus optional "dry-run".
+description: Review open catalog pull requests into develop (judo-ng evidence, generic-only) in one run and post the result as GitHub feedback; judges replies and resolves settled threads, applies only suggestions accepted by resolving their thread without a reply, loops until no PR is pending, never merges. Task - empty (every open PR that is our turn), "all" (every open catalog PR), "#<n> #<m>" (those PRs), plus optional "dry-run".
 task_required: false
-task_prompt: "Optional: #<pr> and/or dry-run (empty = every open PR that is our turn)"
+task_prompt: "Optional: all, or #<pr> #<pr> ..., and/or dry-run (empty = every open PR that is our turn)"
 max_concurrent: 3
 steps:
   - id: auth

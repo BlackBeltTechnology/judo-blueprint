@@ -18,6 +18,9 @@
 - [x] 3.3 `feedback.ts` supersedes untouched threads before posting; `rescan` branch back to `pick`; `pick.ts` passes
 - [x] 3.4 `judo-evidence-validator` returns a verbatim `excerpt`; evidence comments are red CAUTION alerts over the paragraph
 
+- [x] 3.5 Every inline comment ends with "How to resolve"; the validator returns its `searched` terms
+- [x] 3.6 One run for every PR: task `all` or `#<n> #<m>` (forced in the first pass)
+
 ## 4. Docs and checks
 
 - [x] 4.1 `contribute.md` §5 and `merge-criteria.md`: resolving accepts

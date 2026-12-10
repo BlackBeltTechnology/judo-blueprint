@@ -1,12 +1,13 @@
 // Pure logic of the judo:pr-review flow (no I/O, no node). Tested by tests/flows/pr-lib.test.ts.
 
-export interface Task { pr: number | null; dryRun: boolean }
+export interface Task { prs: number[]; all: boolean; dryRun: boolean }
 
-/** Task text: optional `#<n>` (or `<n>`) and `dry-run` / `--dry-run`. Empty = scan every open PR. */
+/** Task text: `#<n>` (or `<n>`) any number of times, or `all` (every open catalog PR, our turn or not), plus
+ *  `dry-run` / `--dry-run`. Empty = every open PR that is our turn. */
 export function parseTask(task: unknown): Task {
   const t = String(task ?? "");
-  const m = t.match(/(?:^|\s)#?(\d+)(?=\s|$)/);
-  return { pr: m ? Number(m[1]) : null, dryRun: /(?:^|\s)(?:--)?dry-run(?=\s|$)/.test(t) };
+  const prs = [...new Set([...t.matchAll(/(?:^|\s)#?(\d+)(?=\s|$)/g)].map((m) => Number(m[1])))];
+  return { prs, all: /(?:^|\s)all(?=\s|$)/.test(t), dryRun: /(?:^|\s)(?:--)?dry-run(?=\s|$)/.test(t) };
 }
 
 const MARK = /<!-- judo-pr-review sha=([0-9a-f]{7,40}) run=[^\s>]* -->/;
@@ -206,7 +207,7 @@ function locateIn(text: string, excerpt: unknown, range: [number, number] | null
 }
 
 export interface Flag { claim_id?: string; file?: string; flag: string; action: string; excerpt?: string | null; suggestion?: string | null; reason?: string }
-export interface Verdict { claim_id: string; verdict: string; statement?: string; excerpt?: string | null; citation?: string | null; correction?: string | null; note?: string }
+export interface Verdict { claim_id: string; verdict: string; statement?: string; excerpt?: string | null; searched?: string | null; citation?: string | null; correction?: string | null; note?: string }
 export interface Claim { id: string; kind: string; file: string; heading: string; status?: string }
 export interface ReviewInput {
   head: string; runId: string;
@@ -229,6 +230,38 @@ function flagText(f: Flag): string {
   return `**${sanitize(f.flag, 40)}** (${sanitize(f.action, 10)}): ${what}${f.reason ? ` ${sanitize(f.reason, 300)}` : ""}`;
 }
 
+type How = (hasSuggestion: boolean) => string;
+const JNG = "skills/judo-catalog-maintain/scripts/judo-ng";
+
+/** How a contributor resolves a generic flag. */
+function flagHow(f: Flag): How {
+  const alt = f.action === "reword" ? "reword it yourself and push" : "move the text to your project's own docs";
+  return (s) => [
+    s ? `- *Commit suggestion* or resolve this thread: the next run applies it. Or ${alt}.`
+      : `- Edit the line and push (or ${alt}); resolving keeps the text unchanged.`,
+    "- If it holds for any JUDO application, reply here and say why; the next run judges the reply.",
+  ].join("\n");
+}
+
+/** How a contributor resolves a claim without evidence: cite, mark *verify*, or remove. */
+function verifyHow(v: Verdict): How {
+  const terms = sanitize(v.searched || String(v.statement ?? "").split(/\s+/).slice(0, 6).join(" "), 80).replace(/["`]/g, "");
+  return (s) => [
+    `1. **Cite it:** find the behaviour in judo-ng (\`${JNG} search "${terms}"\`, then \`get\` the hit), add the citation (\`repo@sha:path#heading\` or \`repo@sha:path:line\`) to the text and push, or reply here with it; the next run checks it and resolves the thread.`,
+    s ? "2. **Mark it unverified:** *Commit suggestion* (adds *verify*) or resolve this thread; the next run commits it."
+      : "2. **Mark it unverified:** add *verify* to the claim and push.",
+    "3. **Remove it** if it holds only in your project (move it to your project's own docs).",
+  ].join("\n");
+}
+
+/** How a contributor resolves a contradicted claim: apply the correction, or show the text is right. */
+function contradictedHow(v: Verdict): How {
+  return () => [
+    v.correction ? `- Change the text to: ${sanitize(v.correction, 300)} (\`${sanitize(v.citation, 200)}\`), then push.` : `- Correct the text to match \`${sanitize(v.citation, 200)}\`, then push.`,
+    "- If the text is right (for example for another version), reply here with the judo-ng doc or code that shows it; the next run checks it.",
+  ].join("\n");
+}
+
 function suggestionFor(f: Flag, line: string): string | null {
   const ex = String(f.excerpt ?? "").trim();
   if (f.action === "reword" && f.suggestion) return line.replace(ex, sanitize(f.suggestion));
@@ -246,18 +279,19 @@ function suggestionFor(f: Flag, line: string): string | null {
 
 /** One GitHub review from validated verdicts and flags; inline where the line is in the PR diff, else in the body. */
 export function buildReview(i: ReviewInput): BuiltReview {
-  const inline = new Map<string, { path: string; start: number; line: number; parts: string[]; suggestion: string | null; edits: number }>();
+  const inline = new Map<string, { path: string; start: number; line: number; parts: string[]; hows: Map<string, How>; suggestion: string | null; edits: number }>();
   const bodyItems: string[] = [];
   const unverifiable: Flag[] = [];
   // A suggestion replaces the whole line, so it is offered only when exactly one flag edits that line.
   const open = new Set(i.open ?? []);
   let stillOpen = 0;
   // A multi-line comment (start < line) highlights the whole passage; its suggestion replaces the whole range.
-  const add = (path: string, line: number, part: string, suggestion: string | null, edit: boolean, start = line) => {
+  const add = (path: string, line: number, part: string, suggestion: string | null, edit: boolean, start = line, how?: [string, How]) => {
     if (open.has(lineKey(path, (i.files.get(path) ?? "").split("\n")[line - 1] ?? ""))) { stillOpen++; return; }
     const k = `${path}:${start}-${line}`;
-    const e = inline.get(k) ?? { path, start, line, parts: [], suggestion: null, edits: 0 };
+    const e = inline.get(k) ?? { path, start, line, parts: [], hows: new Map(), suggestion: null, edits: 0 };
     e.parts.push(part);
+    if (how && !e.hows.has(how[0])) e.hows.set(how[0], how[1]);
     if (edit) { e.edits++; e.suggestion = e.edits === 1 ? suggestion : null; }
     inline.set(k, e);
   };
@@ -277,7 +311,7 @@ export function buildReview(i: ReviewInput): BuiltReview {
     if (line === null) { unverifiable.push(f); continue; }
     if (isAccepted(f.file, line)) continue;
     blocking++;
-    if (i.added.get(f.file)?.has(line)) add(f.file, line, flagText(f), suggestionFor(f, text!.split("\n")[line - 1]), true);
+    if (i.added.get(f.file)?.has(line)) add(f.file, line, flagText(f), suggestionFor(f, text!.split("\n")[line - 1]), true, line, [`flag:${f.action}`, flagHow(f)]);
     else bodyItems.push(`- \`${f.file}\` line ${line}: "${sanitize(f.excerpt, 160)}" — ${flagText(f)}`);
   }
 
@@ -305,9 +339,10 @@ export function buildReview(i: ReviewInput): BuiltReview {
     const verify = v.verdict === "verify" && para !== null;
     const part = v.verdict === "contradicted"
       ? `**contradicted by judo-ng** (${sanitize(v.citation, 200)}): ${sanitize(v.statement, 300)}${v.correction ? ` → ${sanitize(v.correction, 300)}` : ""}`
-      : `**no evidence found**: ${sanitize(v.statement, 300)} — add a citation (\`repo@sha:path#heading\` or \`repo@sha:path:line\`) or mark it *verify*${verify ? " (the suggestion does)" : ""}.${v.note ? ` (${sanitize(v.note, 200)})` : ""}`;
+      : `**no evidence found**: ${sanitize(v.statement, 300)}${v.note ? ` (${sanitize(v.note, 200)})` : ""}`;
     const suggestion = verify ? [...lines.slice(start! - 1, line! - 1), `${lines[line! - 1].replace(/\s+$/, "")} *verify*`].join("\n") : null;
-    if (line !== null) add(c.file, line, caution(part), suggestion, true, start!);
+    const how: [string, How] = v.verdict === "contradicted" ? [`contra:${v.claim_id}:${v.statement}`, contradictedHow(v)] : ["verify", verifyHow(v)];
+    if (line !== null) add(c.file, line, caution(part), suggestion, true, start!, how);
     else bodyItems.push(`- \`${c.file}\`${c.heading ? ` § ${sanitize(c.heading, 120)}` : ""}: ${part}`);
   }
 
@@ -331,7 +366,7 @@ export function buildReview(i: ReviewInput): BuiltReview {
   const comments = [...inline.values()].map((e) => ({
     path: e.path, line: e.line, side: "RIGHT" as const,
     ...(e.start < e.line ? { start_line: e.start, start_side: "RIGHT" as const } : {}),
-    body: e.parts.join("\n\n") + (e.suggestion !== null ? `\n\n\`\`\`suggestion\n${e.suggestion}\n\`\`\`` : ""),
+    body: e.parts.join("\n\n") + (e.hows.size ? `\n\n**How to resolve**\n${[...e.hows.values()].map((h) => h(e.suggestion !== null)).join("\n")}` : "") + (e.suggestion !== null ? `\n\n\`\`\`suggestion\n${e.suggestion}\n\`\`\`` : ""),
   }));
   const head = clean
     ? "**judo-pr-review: clean.** No project-specific content, every claim has evidence or *verify*, gates and CI pass."

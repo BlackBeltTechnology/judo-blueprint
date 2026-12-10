@@ -36,37 +36,31 @@ async function snapshot(repo: string, pr: any, cwd: string, signal?: AbortSignal
 
 const touchesCatalog = (pr: any) => (pr.files ?? []).some((f: any) => String(f.path).startsWith("catalog/"));
 
-/** Queue every open PR into develop that is our turn (or the one PR asked for); `nothing` before any agent runs. */
+/** Queue every open PR into develop that is our turn (or the requested ones: a list or `all`); `nothing` before any agent runs. */
 export default async function (input: Input, ctx: CodeNodeContext): Promise<{ branch: Branch } & Output> {
   const root = abs(ctx.cwd, RUN_ROOT);
   const queue_path = `${RUN_ROOT}/queue.json`;
   const selection: any[] = [];
   const candidates: any[] = [];
-  // The flow loops back here after the last queued PR until no PR is our turn. Only the first pass takes a requested
-  // PR unconditionally; later passes take it only when it is our turn again (a reply or resolution during the run).
+  // The flow loops back here after the last queued PR until no PR is our turn. Requested PRs (`all` or a list) are
+  // taken unconditionally only in the first pass; later passes take a PR only when it is our turn again.
   const runPath = join(root, "RUN.json");
   const run = JSON.parse(readFileSync(runPath, "utf8"));
   const pass = (run.passes ?? 0) + 1;
-  if (input.pr && pass > 1) {
-    const pr = await ghJson(["pr", "view", input.pr, "--json", FIELDS], ctx.cwd, ctx.signal);
-    const t = pr.state === "OPEN" ? ourTurn(await snapshot(input.repo, pr, ctx.cwd, ctx.signal), input.login) : { turn: false, reason: pr.state };
+  const wanted = input.pr && input.pr !== "all" ? input.pr.split(",").map(Number) : null;
+  const force = pass === 1 && !!input.pr;
+  const open = wanted
+    ? await Promise.all(wanted.map((n) => ghJson(["pr", "view", String(n), "--json", FIELDS], ctx.cwd, ctx.signal)))
+    : await ghJson<any[]>(["pr", "list", "--base", "develop", "--state", "open", "--limit", "100", "--json", FIELDS], ctx.cwd, ctx.signal);
+  for (const pr of open.sort((a, b) => a.number - b.number)) {
+    if (ctx.signal?.aborted) throw new Error("aborted");
+    const bad = pr.state !== "OPEN" ? `PR #${pr.number} is ${pr.state}` : pr.baseRefName !== "develop" ? `targets ${pr.baseRefName}` : "";
+    if (bad) { selection.push({ pr: pr.number, take: false, reason: bad }); continue; }
+    if (pr.isDraft && !wanted) { selection.push({ pr: pr.number, take: false, reason: "draft" }); continue; }
+    if (!touchesCatalog(pr)) { selection.push({ pr: pr.number, take: false, reason: "no catalog/ change" }); continue; }
+    const t = force ? { turn: true, reason: "requested" } : ourTurn(await snapshot(input.repo, pr, ctx.cwd, ctx.signal), input.login);
     selection.push({ pr: pr.number, take: t.turn, reason: t.reason });
     if (t.turn) candidates.push(pr);
-  } else if (input.pr) {
-    const pr = await ghJson(["pr", "view", input.pr, "--json", FIELDS], ctx.cwd, ctx.signal);
-    const bad = pr.state !== "OPEN" ? `PR #${pr.number} is ${pr.state}` : pr.baseRefName !== "develop" ? `PR #${pr.number} targets ${pr.baseRefName}` : "";
-    selection.push({ pr: pr.number, take: !bad, reason: bad || "requested" });
-    if (!bad) candidates.push(pr);
-  } else {
-    const open = await ghJson<any[]>(["pr", "list", "--base", "develop", "--state", "open", "--limit", "100", "--json", FIELDS], ctx.cwd, ctx.signal);
-    for (const pr of open.sort((a, b) => a.number - b.number)) {
-      if (ctx.signal?.aborted) throw new Error("aborted");
-      if (pr.isDraft) { selection.push({ pr: pr.number, take: false, reason: "draft" }); continue; }
-      if (!touchesCatalog(pr)) { selection.push({ pr: pr.number, take: false, reason: "no catalog/ change" }); continue; }
-      const t = ourTurn(await snapshot(input.repo, pr, ctx.cwd, ctx.signal), input.login);
-      selection.push({ pr: pr.number, take: t.turn, reason: t.reason });
-      if (t.turn) candidates.push(pr);
-    }
   }
   const items = candidates.map((pr) => ({
     pr: pr.number, head: pr.headRefOid, branch: pr.headRefName, author: pr.author?.login ?? "",
@@ -81,7 +75,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
       ctx.setSummary(`pass ${pass}: nothing pending`);
       return { branch: "nothing", queue_path, count: "0", reason: "nothing: no PR pending after the last pass" };
     }
-    const reason = input.pr ? selection[0].reason
+    const reason = wanted?.length === 1 ? selection[0].reason
       : selection.length ? `no open PR is our turn (${selection.length} open)` : "no open PR into develop";
     ctx.setSummary(`nothing: ${reason}`);
     return { branch: "nothing", queue_path, count: "0", reason: `nothing: ${reason}` };

@@ -11,10 +11,12 @@ const review = (over: any = {}) => ({ id: "R1", author: ME, body: `x\n${buildMar
 const snap = (over: any = {}) => ({ isDraft: false, headSha: HEAD, reviews: [review()], threads: [], requests: [], comments: [], ...over });
 
 test("parseTask reads a PR number and dry-run", () => {
-  assert.deepEqual(parseTask(""), { pr: null, dryRun: false });
-  assert.deepEqual(parseTask("#12 dry-run"), { pr: 12, dryRun: true });
-  assert.deepEqual(parseTask("--dry-run"), { pr: null, dryRun: true });
-  assert.deepEqual(parseTask("12"), { pr: 12, dryRun: false });
+  assert.deepEqual(parseTask(""), { prs: [], all: false, dryRun: false });
+  assert.deepEqual(parseTask("#12 dry-run"), { prs: [12], all: false, dryRun: true });
+  assert.deepEqual(parseTask("--dry-run"), { prs: [], all: false, dryRun: true });
+  assert.deepEqual(parseTask("12"), { prs: [12], all: false, dryRun: false });
+  assert.deepEqual(parseTask("#12 #13 #12"), { prs: [12, 13], all: false, dryRun: false });
+  assert.deepEqual(parseTask("all dry-run"), { prs: [], all: true, dryRun: true });
 });
 
 test("marker round trip", () => {
@@ -490,4 +492,40 @@ test("supersededThreads: ours, open, untouched, not yet minimized", () => {
   const t = (over: any) => ({ isResolved: false, reviewId: "R1", path: "p", line: 1, comments: [{ author: ME, body: "b" }], ...over });
   const ts = [t({}), t({ isResolved: true }), t({ comments: [{ author: ME, body: "b" }, { author: "c", body: "r" }] }), t({ comments: [{ author: "c", body: "b" }] }), t({ comments: [{ author: ME, body: "b", minimized: true }] })];
   assert.deepEqual(supersededThreads(ts, ME), [ts[0]]);
+});
+
+// ---- every comment says how to resolve it ----
+
+test("no-evidence comment explains how to resolve: cite (with the search command), verify via the suggestion, or remove", () => {
+  const b: any = base();
+  b.verdicts = [{ claim_id: "c1", verdict: "verify", statement: "s", searched: "build module order" }];
+  const body = buildReview(b).comments[0].body;
+  assert.match(body, /\*\*How to resolve\*\*/);
+  assert.match(body, /judo-ng search "build module order"/);
+  assert.match(body, /repo@sha:path#heading/);
+  assert.match(body, /\*Commit suggestion\* .*resolve this thread/);
+  assert.match(body, /project's own docs/);
+});
+
+test("contradicted comment gives the correction and how to disagree", () => {
+  const b: any = base();
+  b.verdicts = [{ claim_id: "c1", verdict: "contradicted", statement: "s", citation: "r@abcdef1:p:1", correction: "It runs last." }];
+  const body = buildReview(b).comments[0].body;
+  assert.match(body, /Change the text to: It runs last\. \(`r@abcdef1:p:1`\)/);
+  assert.match(body, /reply here with the judo-ng doc or code/);
+});
+
+test("generic flag: with a suggestion 'commit or resolve', without one 'edit'; each kind's help appears once", () => {
+  const b: any = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "Full build about 1:08 min on a mid-size application.", reason: "r" }];
+  let body = buildReview(b).comments[0].body;
+  assert.match(body, /\*Commit suggestion\* or resolve this thread/);
+  b.flags = [
+    { claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "1:08 min", reason: "r" },
+    { claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "mid-size application", reason: "r" },
+  ];
+  body = buildReview(b).comments[0].body;
+  assert.match(body, /Edit the line/);
+  assert.equal(body.match(/Edit the line/g)!.length, 1);
+  assert.match(body, /resolving keeps the text unchanged/);
 });

@@ -65,6 +65,13 @@ A comment for a claim without evidence or contradicted by judo-ng SHALL be shown
 - **WHEN** a new entry's claim has no heading and the validator quotes "VariableResolver resolves the actor email."
 - **THEN** the comment highlights the paragraph containing that sentence, not line 1
 
+### Requirement: How to resolve, in every comment
+Every inline comment SHALL end with how to resolve it, matched to its flag and to whether it carries a suggestion. A claim without evidence SHALL offer: cite it (with the `judo-ng search` command and terms the validator used), mark it *verify* (the suggestion or resolving the thread), or remove it. A contradicted claim SHALL give the cited correction and how to show the text is right. A generic flag SHALL offer the suggestion or an edit, and a reply when the text holds for any JUDO application.
+
+#### Scenario: No evidence
+- **WHEN** the validator searched "build module order" and found nothing
+- **THEN** the comment shows `judo-ng search "build module order"`, the citation formats, the *verify* suggestion and the option to remove the claim
+
 ## MODIFIED Requirements
 
 ### Requirement: Labels and merge-ready mention
@@ -94,7 +101,7 @@ Each posted review SHALL carry a hidden marker with the reviewed head commit and
 - **THEN** it reads them from the accepted marker of our reviews and does not flag them while their text is unchanged
 
 ### Requirement: Flow entry point
-The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checkout of this repository without changing it, take an optional PR number, and otherwise review every open PR into `develop` that is our turn, one after another in the same run, selecting again until no PR is our turn. It SHALL take a `dry_run` input that writes the reviews locally without posting.
+The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checkout of this repository without changing it and review in one run, one after another, every open PR into `develop` that is our turn, selecting again until no PR is our turn. A task of PR numbers or `all` SHALL force those PRs, or every open catalog PR, into the first pass. It SHALL take a `dry_run` input that writes the reviews locally without posting.
 
 #### Scenario: Run without a PR number
 - **WHEN** the flow starts with no task and two open PRs are our turn
@@ -103,6 +110,10 @@ The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checko
 #### Scenario: One PR given
 - **WHEN** the flow starts with task `#12`
 - **THEN** it reviews only PR 12, whether or not it is our turn
+
+#### Scenario: All PRs
+- **WHEN** the flow starts with task `all` and PRs 12 and 13 are open catalog PRs, neither our turn
+- **THEN** it reviews both in one run
 
 #### Scenario: Dry run
 - **WHEN** the flow runs with `dry_run` set
