@@ -72,3 +72,4 @@ One application: many test classes use helper methods that build service chains 
 - [[service-delegation-pattern]] — the services being wired
 - [[actor-resolution-variable-resolver]] — the resolver that tests mock
 - [[i18n-osgi-service]] — the i18n service that tests mock
+- [[integration-test-deterministic-time-and-gates]] — deterministic time and gates for integration tests

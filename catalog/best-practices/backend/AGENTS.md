@@ -44,6 +44,7 @@
 | `identifier-adaptation-pattern.md` | Use the SDK identifier adaptTo() to turn the identifier of one mapped transfer object type into the identifier of another type mapped to the same entity, so another DAO can load the entity through a d |
 | `init-data-seeding.md` | Seed reference data and initial accounts with an Init custom operation (model script or Java with DAOs) that is safe to run repeatedly, so a fresh deployment is usable without manual data entry. |
 | `injectable-business-clock.md` | One injectable clock that every custom operation and interceptor uses for the current time, with a configuration or environment override for tests and demos, and one date service for working-day logic |
+| `integration-test-deterministic-time-and-gates.md` | integration-test-deterministic-time-and-gates |
 | `integration-test-reflection-injection.md` | In integration tests, wire handwritten services by hand: create the instance, set its @Reference fields by reflection with DAOs from the test injector and mocks for external services, or let the testk |
 | `interceptor-access-control-flags.md` | Post-call interceptors on built-in list and refresh operations set __updateable and __deleteable to false on returned payloads so the generated UI disables edit and delete per record; the server must  |
 | `interceptor-aggregation-postcall.md` | A post-call interceptor on built-in update operations that keeps a denormalized, sorted, comma-separated name string on an entity in sync with its related collection, and the related transient-member  |
@@ -81,6 +82,7 @@
 | `self-learning-reference-dictionary.md` | A reference dictionary (city and postal code) grows from user-entered free text through one idempotent learn() primitive wired into every write path, with a bulk path for imports. |
 | `sequence-code-generation.md` | A custom operation takes the next number of a named platform sequence from the VariableResolver (category SEQUENCE) and formats it into a padded code such as PRT-00001. |
 | `service-delegation-pattern.md` | Custom operation implementations stay thin adapters that delegate to shared, plain-Java OSGi service classes holding the business logic, so logic is reused across operations and unit-testable. |
+| `singleton-configuration-required-attribute.md` | singleton-configuration-required-attribute |
 | `soap-client-integration.md` | An external SOAP service is wrapped in an OSGi component that builds a CXF JAX-WS proxy, parses the XML reply and falls back from a database cache to the remote call. |
 | `soft-delete-archive-pattern.md` | A delete operation sets a boolean archive flag instead of removing the row, clears related flags, and every query and range filters archived rows out. |
 | `spel-guard-evaluation.md` | Guard conditions stored as strings on entities are evaluated at runtime with Spring Expression Language against a context-backed property accessor, and a missing variable makes the guard false. |
