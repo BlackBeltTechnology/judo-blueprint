@@ -62,7 +62,7 @@ export function buildRunReport(cwd: string, reason: string): { text: string; out
   const results: any[] = run.results ?? [];
   const r = reason.trim();
   const outcome = results.length
-    ? `reviewed ${results.length}: ${results.map((x) => `#${x.pr} ${x.outcome}`).join(", ")}${r ? ` (stopped: ${r})` : ""}`
+    ? `reviewed ${results.length}: ${results.map((x) => `#${x.pr} ${x.outcome}`).join(", ")}${r && !r.startsWith("nothing") ? ` (stopped: ${r})` : ""}`
     : r.startsWith("nothing") ? "nothing" : r.split(":")[0] || "ended before any review";
   const L = [`# PR review run ${run.run_id ?? ""}`, "", `- Outcome: ${outcome}`, `- Login: ${run.login ?? "-"}${run.dry_run ? " (dry run)" : ""}`];
   if (r) L.push(`- Reason: ${r}`);

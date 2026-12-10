@@ -14,9 +14,11 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
   const run_id = new Date().toISOString().replace(/[:.]/g, "-");
   const root = abs(ctx.cwd, RUN_ROOT);
   ensureDir(root);
-  const base = { login: "", repo: "", pr: t.pr ? String(t.pr) : "", dry_run: String(t.dryRun), run_id };
+  // `pr`: "" = PRs whose turn it is, "all" = every open catalog PR, "12,13" = those PRs (forced in the first pass).
+  const pr = t.all ? "all" : t.prs.join(",");
+  const base = { login: "", repo: "", pr, dry_run: String(t.dryRun), run_id };
   const record = (extra: object) => writeFileSync(join(root, "RUN.json"),
-    JSON.stringify({ run_id, started: new Date().toISOString(), dry_run: t.dryRun, pr: t.pr, ...extra, selection: [], results: [] }, null, 1));
+    JSON.stringify({ run_id, started: new Date().toISOString(), dry_run: t.dryRun, pr: pr || null, ...extra, selection: [], results: [] }, null, 1));
   const stop = (outcome: string, reason: string) => {
     record({ outcome, reason });
     ctx.setSummary(`${outcome}: ${reason}`);
@@ -34,6 +36,6 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
   if (!f.ok) return stop("precondition", `git fetch origin develop failed: ${f.err.slice(-200)}`);
 
   record({ login, repo, outcome: "running" });
-  ctx.setSummary(`${login} on ${repo}${t.pr ? `, PR #${t.pr}` : ", scan"}${t.dryRun ? ", dry run" : ""}`);
+  ctx.setSummary(`${login} on ${repo}${t.all ? ", all open PRs" : t.prs.length ? `, PR ${t.prs.map((n) => `#${n}`).join(" ")}` : ", scan"}${t.dryRun ? ", dry run" : ""}`);
   return { branch: "go", ...base, login, repo, reason: "" };
 }

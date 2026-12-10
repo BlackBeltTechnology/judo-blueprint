@@ -41,11 +41,19 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<Outp
     }
   }
 
-  const checks = await ghJson<any[]>(["pr", "checks", input.pr, "--json", "name,bucket"], ctx.cwd, ctx.signal).catch((e) => {
+  // Pending CI (e.g. right after `accept` pushed) is waited for, at most 15 minutes.
+  const readCi = async () => ciState(await ghJson<any[]>(["pr", "checks", input.pr, "--json", "name,bucket"], ctx.cwd, ctx.signal).catch((e) => {
     ctx.logger(`gh pr checks: ${String(e).slice(0, 200)}`);
     return [];
-  });
-  const ci = ciState(checks);
+  }));
+  let ci = await readCi();
+  // "none" right after a push means the checks are not registered yet: wait for them at most 2 minutes.
+  const start = Date.now();
+  const waiting = () => ci.state === "pending" || (ci.state === "none" && Date.now() < start + 120_000);
+  while (waiting() && Date.now() < start + 15 * 60_000 && !ctx.signal?.aborted) {
+    await new Promise((r) => setTimeout(r, 30_000));
+    ci = await readCi();
+  }
   writeFileSync(join(dir, "gates.json"), JSON.stringify({ ok: !failures.length, failures, ci }, null, 1));
   writeFileSync(join(dir, "gates.log"), log);
   ctx.setSummary(`gates ${failures.length ? `failed (${failures.length})` : "pass"}; CI ${ci.state}`);

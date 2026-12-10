@@ -82,11 +82,19 @@ gh pr create --base develop --title "catalog(<project-id>): <what>" --body "<why
 
 `/judo:pr-review` runs every day and reviews each open PR whose turn it is. Its review on your PR has:
 
-- **Inline comments** on the lines it flags: `measurement`, `project-name`, `project-only-fact`, `project-only-entry`, `fragile`, `contradicted by judo-ng` (with the citation) or `no evidence found`. Many carry a GitHub **suggestion**: click *Commit suggestion* to apply it.
+- **Inline comments** on the lines it flags: `measurement`, `project-name`, `project-only-fact`, `project-only-entry`, `fragile`, `contradicted by judo-ng` (with the citation) or `no evidence found`. Many carry a GitHub **suggestion**: click *Commit suggestion* to apply it. A `no evidence found` suggestion appends *verify* to the claim; a citation replaces it too.
 - **A summary** with flags on lines outside your diff, out-of-scope files, failed gates and CI.
 - **A label**: `catalog:needs-changes` or `catalog:review-clean`.
 
-Fix what it flags, push, and answer or resolve its threads. The next run reviews the PR again when you push new commits, when every thread of its last review is resolved or answered, when you re-request a review, or when you comment `/judo-review`. If you disagree with a flag, reply in its thread with your reason; a maintainer reads it.
+Answer each thread in one of three ways:
+
+| You | Means | The next run |
+|---|---|---|
+| **Resolve** the thread, no reply, no commit | Accepted | Commits every accepted suggestion to your branch in one commit, then reviews again. An accepted line without a suggestion stays as it is and is not flagged again, except `no evidence found` and `contradicted by judo-ng`: they need a citation or *verify* |
+| **Reply** with the actual behaviour (a judo-ng citation) or why the text is generic | You explain | Judges the reply: resolves the thread when it settles the flag, otherwise answers why it is still open. Project names and measurements are never settled by a reply |
+| **Push** your own commits | You fixed it yourself | Reviews the new head; resolutions from before the push do not count |
+
+To accept everything at once, resolve every thread and leave the branch alone; to apply some suggestions yourself, use *Add suggestion to batch* and *Commit suggestions* in *Files changed* (one commit). The next run reviews the PR again when you push new commits, when you reply in a thread, when every thread of its last review is resolved or answered, when you re-request a review, or when you comment `/judo-review`. If you disagree with a flag, reply in its thread with your reason; a maintainer reads it.
 
 When the PR is clean and CI is green, the review mentions the maintainer with a summary, and the maintainer merges it on GitHub. Then re-index your app's kb.
 

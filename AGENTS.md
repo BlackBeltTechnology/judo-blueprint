@@ -14,7 +14,7 @@ The JUDO catalog (platform agent-docs, model blueprints, best practices) as a kb
 | `skills/` | `judo-blueprint`, `judo-model-mermaid`, `judo-blueprint-author`, `judo-catalog-maintain`, `judo-session-distill`, shared `_lib` |
 | `openspec/specs/` | Main specs (10 capabilities) |
 | `openspec/changes/archive/2026-11-16-restructure-blueprints-for-kb/` | The archived restructure change: proposal, design, `tasks.md` (follow-ups at the end), sweep and gap records |
-| `.pi/flows/flows/judo/pr-review/` | Flow `/judo:pr-review`: reviews open catalog PRs into `develop` (judo-ng evidence, generic-only, `develop`'s gates on the PR's catalog, CI), posts one review with inline suggestions and a `catalog:needs-changes` / `catalog:review-clean` label; never changes content or merges. Agents in `.pi/flows/agents/` |
+| `.pi/flows/flows/judo/pr-review/` | Flow `/judo:pr-review`: reviews open catalog PRs into `develop` (judo-ng evidence, generic-only, `develop`'s gates on the PR's catalog, CI), posts one review with inline suggestions and a `catalog:needs-changes` / `catalog:review-clean` label; judges replies and resolves settled threads, commits only suggestions accepted by resolving their thread without a reply, loops until no PR is pending, never merges. Agents in `.pi/flows/agents/` |
 | `.pi/automation/judo-pr-review/` | Dashboard automation: runs `/judo:pr-review` daily at 16:00 on the maintainer's machine (hidden, archived on end) |
 | `skills/judo-catalog-maintain/scripts/judo-ng` | judo-ng evidence tool: `sync` (docs-only), `search`/`get`, `resolve`, `fetch` (single files) |
 | `.pi/skills/judo-catalog-expand/` | Maintainer workflows that grow the catalog with background agents (gap analysis, compliance, evidence, generic wording); not indexed by kb |

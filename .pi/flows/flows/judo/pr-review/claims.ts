@@ -10,9 +10,15 @@ interface Output { ref: string; project_id: string; claims_path: string; generic
 export default async function (input: Input, ctx: CodeNodeContext): Promise<Output> {
   const dir = abs(ctx.cwd, input.run_dir);
   const ref = `refs/judo-pr/${input.pr}`;
-  const f = await git(["fetch", "-q", "-f", "origin", `pull/${input.pr}/head:${ref}`], ctx.cwd, ctx.signal);
-  if (!f.ok) throw new Error(`fetch of PR #${input.pr} failed: ${f.err.slice(-300)}`);
-  const sha = (await git(["rev-parse", ref], ctx.cwd)).out.trim();
+  // After `accept` pushed a commit, GitHub's pull/<n>/head can lag a few seconds behind: fetch until it matches.
+  let sha = "";
+  for (let i = 0; i < 10; i++) {
+    const f = await git(["fetch", "-q", "-f", "origin", `pull/${input.pr}/head:${ref}`], ctx.cwd, ctx.signal);
+    if (!f.ok) throw new Error(`fetch of PR #${input.pr} failed: ${f.err.slice(-300)}`);
+    sha = (await git(["rev-parse", ref], ctx.cwd)).out.trim();
+    if (sha === input.head) break;
+    await new Promise((r) => setTimeout(r, 3000));
+  }
   if (sha !== input.head) ctx.logger(`head moved since selection: ${input.head.slice(0, 7)} -> ${sha.slice(0, 7)}; reviewing ${sha.slice(0, 7)}`);
   const mb = (await git(["merge-base", BASE, ref], ctx.cwd)).out.trim();
   if (!mb) throw new Error(`no merge base between ${BASE} and PR #${input.pr}`);
