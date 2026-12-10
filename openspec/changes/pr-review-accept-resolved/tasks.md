@@ -21,5 +21,5 @@
 ## 4. Docs and checks
 
 - [x] 4.1 `contribute.md` §5 and `merge-criteria.md`: resolving accepts
-- [ ] 4.2 `check-all` and `openspec validate --strict` pass
-- [ ] 4.3 Live run on PR #13: accepted suggestions applied in one commit, accepted lines not flagged again
+- [x] 4.2 `check-all` and `openspec validate --strict` pass
+- [x] 4.3 Live run on PR #13: accepted suggestions applied in one commit, accepted lines not flagged again
