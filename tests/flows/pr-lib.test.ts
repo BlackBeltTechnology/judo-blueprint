@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  acceptedThreads, addedLines, answeredThreads, paragraphRange, parseRulings, supersededThreads, applyEdits, buildAcceptedMarker, buildMarker, buildReview, lineKey, parseAccepted, parseSuggestion, ciState, headingRange, locate, mergeSummary, ourTurn, parseMarker, parseTask, projectId, sanitize,
+  acceptedThreads, addedLines, answeredThreads, paragraphRange, parseRulings, ownOnlyThreads, applyEdits, buildAcceptedMarker, buildMarker, buildReview, lineKey, parseAccepted, parseSuggestion, ciState, headingRange, locate, mergeSummary, ourTurn, parseMarker, parseTask, projectId, sanitize,
 } from "../../.pi/flows/flows/judo/pr-review/pr-lib.ts";
 
 const ME = "maint";
@@ -488,11 +488,6 @@ test("a thread the flow superseded (minimized) is never an acceptance", () => {
   assert.deepEqual(acceptedThreads([t], "R1", ME), []);
 });
 
-test("supersededThreads: ours, open, untouched, not yet minimized", () => {
-  const t = (over: any) => ({ isResolved: false, reviewId: "R1", path: "p", line: 1, comments: [{ author: ME, body: "b" }], ...over });
-  const ts = [t({}), t({ isResolved: true }), t({ comments: [{ author: ME, body: "b" }, { author: "c", body: "r" }] }), t({ comments: [{ author: "c", body: "b" }] }), t({ comments: [{ author: ME, body: "b", minimized: true }] })];
-  assert.deepEqual(supersededThreads(ts, ME), [ts[0]]);
-});
 
 // ---- every comment says how to resolve it ----
 
@@ -528,4 +523,17 @@ test("generic flag: with a suggestion 'commit or resolve', without one 'edit'; e
   assert.match(body, /Edit the line/);
   assert.equal(body.match(/Edit the line/g)!.length, 1);
   assert.match(body, /resolving keeps the text unchanged/);
+});
+
+test("ownOnlyThreads: threads with only our comments (resolved or not) are deleted; conversations and the kept review stay", () => {
+  const t = (over: any) => ({ isResolved: false, reviewId: "R1", path: "p", line: 1, comments: [{ author: ME, body: "b" }], ...over });
+  const ts = [
+    t({}),
+    t({ isResolved: true }),
+    t({ comments: [{ author: ME, body: "b", minimized: true }] }),
+    t({ comments: [{ author: ME, body: "b" }, { author: "c", body: "r" }, { author: ME, body: "ruling" }] }),
+    t({ comments: [{ author: "c", body: "own" }] }),
+    t({ reviewId: "R9" }),
+  ];
+  assert.deepEqual(ownOnlyThreads(ts, ME, "R9"), [ts[0], ts[1], ts[2]]);
 });

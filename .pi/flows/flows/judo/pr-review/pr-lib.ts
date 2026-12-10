@@ -61,10 +61,12 @@ export function acceptedThreads<T extends AThread>(threads: T[], reviewId: strin
   return threads.filter((t) => t.reviewId === reviewId && t.isResolved && t.comments.length === 1 && t.comments[0].author === login && !t.comments[0].minimized);
 }
 
-/** Our open threads nobody touched: a new review supersedes them (minimized as outdated and resolved). */
-export function supersededThreads<T extends AThread>(threads: T[], login: string): T[] {
-  return threads.filter((t) => !t.isResolved && t.comments.length === 1 && t.comments[0].author === login && !t.comments[0].minimized);
+/** Threads holding only our comments, outside review `keep`: a new review deletes them (resolved or not; accepted
+ *  lines live on in the accepted marker of every new review). Threads where someone else wrote stay. */
+export function ownOnlyThreads<T extends AThread>(threads: T[], login: string, keep?: string): T[] {
+  return threads.filter((t) => t.reviewId !== keep && t.comments.length > 0 && t.comments.every((c) => c.author === login));
 }
+
 
 /** Our open threads where someone else had the last word: the flow judges these replies. */
 export function answeredThreads<T extends AThread>(threads: T[], login: string): T[] {
