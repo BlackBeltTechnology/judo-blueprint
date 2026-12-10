@@ -194,11 +194,15 @@ On every run the flow SHALL judge each of our open threads where someone else wr
 - **THEN** the PR is our turn
 
 ### Requirement: Superseded threads
-When the flow posts a review, it SHALL hide as outdated and resolve its earlier threads that nobody resolved or replied to. A hidden comment SHALL never count as accepted.
+Before the flow posts a review, it SHALL delete its earlier threads that hold only its own comments, resolved or not, and SHALL shorten its earlier review bodies to one line. Threads where someone else wrote SHALL stay. A hidden comment SHALL never count as accepted.
 
 #### Scenario: Re-review on the same head
-- **WHEN** the flow reviews a PR again and an earlier thread of ours is unresolved and has no reply
-- **THEN** that thread is minimized as outdated and resolved, and only the new review's comments are open
+- **WHEN** the flow reviews a PR again and an earlier thread of ours has no reply
+- **THEN** that thread is deleted, the earlier review body says it was superseded, and only the new review's comments remain
+
+#### Scenario: Conversation kept
+- **WHEN** an earlier thread of ours has a reply from the contributor
+- **THEN** it stays on the PR with its replies
 
 ### Requirement: Run until nothing is pending
 After the last queued PR the flow SHALL select PRs again and review those that are our turn, until none is; a dry run SHALL stop after one pass. A requested PR SHALL be taken unconditionally only in the first pass.
