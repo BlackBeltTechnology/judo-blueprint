@@ -25,6 +25,58 @@ export function sanitize(text: unknown, max = 500): string {
   return String(text ?? "").replace(/<!--[\s\S]*?-->/g, "").replace(/<!--|-->/g, "").slice(0, max);
 }
 
+/** Accepted-line key: FNV-1a (32 bit, hex) of path + trimmed line text. A changed line gets a new key. */
+export function lineKey(path: string, lineText: string): string {
+  let h = 0x811c9dc5;
+  for (const ch of `${path}\n${String(lineText ?? "").trim()}`) {
+    h ^= ch.codePointAt(0)!;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, "0");
+}
+
+const ACCEPTED = /<!-- judo-pr-review-accepted ([0-9a-f ]*) -->/;
+
+export function buildAcceptedMarker(keys: string[]): string {
+  return keys.length ? `<!-- judo-pr-review-accepted ${[...new Set(keys)].join(" ")} -->` : "";
+}
+
+export function parseAccepted(body: unknown): string[] {
+  const m = String(body ?? "").match(ACCEPTED);
+  return m ? m[1].split(" ").filter((k) => /^[0-9a-f]{8}$/.test(k)) : [];
+}
+
+/** Replacement text of a ```suggestion block ("" deletes the line), or null when the comment has none. */
+export function parseSuggestion(body: unknown): string | null {
+  const m = String(body ?? "").match(/```suggestion\n([\s\S]*?)\n?```/);
+  return m ? m[1] : null;
+}
+
+export interface AThread { isResolved: boolean; reviewId: string | null; path: string; line: number | null; comments: { author: string; body: string }[] }
+
+/** Threads of review `reviewId` that we opened, that are resolved (by anyone) and have no reply. */
+export function acceptedThreads<T extends AThread>(threads: T[], reviewId: string, login: string): T[] {
+  return threads.filter((t) => t.reviewId === reviewId && t.isResolved && t.comments.length === 1 && t.comments[0].author === login);
+}
+
+/** Replace 1-based lines ("" deletes), bottom-up so line numbers stay valid; a line edited twice or out of range is skipped. */
+export function applyEdits(text: string, edits: { line: number; replacement: string }[]): { text: string; applied: number[]; skipped: number[] } {
+  const lines = text.split("\n");
+  const seen = new Set<number>();
+  const applied: number[] = [];
+  const skipped: number[] = [];
+  const ok = edits.filter((e) => {
+    if (e.line < 1 || e.line > lines.length || seen.has(e.line)) { skipped.push(e.line); return false; }
+    seen.add(e.line);
+    return true;
+  });
+  for (const e of ok.sort((a, b) => b.line - a.line)) {
+    lines.splice(e.line - 1, 1, ...(e.replacement === "" ? [] : e.replacement.split("\n")));
+    applied.push(e.line);
+  }
+  return { text: lines.join("\n"), applied, skipped };
+}
+
 export interface Review { id: string; author: string; body: string; submittedAt: string }
 export interface Thread { isResolved: boolean; reviewId: string | null; comments: { author: string }[] }
 export interface Snapshot {
@@ -92,6 +144,26 @@ export function headingRange(text: string, heading: string): [number, number] | 
   return [i + 1, j];
 }
 
+/** GitHub red alert box: evidence problems stand out from generic wording flags. */
+function caution(text: string): string {
+  return `> [!CAUTION]\n${text.split("\n").map((l) => `> ${l}`).join("\n")}`;
+}
+
+/** Last added prose line of a block (not a heading, table row, blank line or inside a code fence), or null. */
+export function verifyLine(text: string, range: [number, number], added: Set<number>): number | null {
+  const lines = text.split("\n");
+  let fence = false;
+  let found: number | null = null;
+  for (let n = 1; n <= Math.min(range[1], lines.length); n++) {
+    const l = lines[n - 1];
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; }
+    if (fence || n < range[0] || !added.has(n)) continue;
+    if (!l.trim() || /^#{1,6}\s/.test(l) || /^\s*\|/.test(l) || /^\s*<!--/.test(l)) continue;
+    found = n;
+  }
+  return found;
+}
+
 export interface Flag { claim_id?: string; file?: string; flag: string; action: string; excerpt?: string | null; suggestion?: string | null; reason?: string }
 export interface Verdict { claim_id: string; verdict: string; statement?: string; citation?: string | null; correction?: string | null; note?: string }
 export interface Claim { id: string; kind: string; file: string; heading: string; status?: string }
@@ -102,6 +174,7 @@ export interface ReviewInput {
   outOfScope: string[]; unjudged: string[];
   ci: { state: "pass" | "fail" | "pending" | "none"; failed: string[] };
   gates: { ok: boolean; failures: string[] };
+  accepted?: { keys: string[]; applied: number; asIs: number; commit?: string };
 }
 export interface ReviewComment { path: string; line: number; side: "RIGHT"; body: string }
 export interface BuiltReview { body: string; comments: ReviewComment[]; clean: boolean; unverifiable: Flag[] }
@@ -142,6 +215,9 @@ export function buildReview(i: ReviewInput): BuiltReview {
     inline.set(k, e);
   };
   let blocking = 0;
+  const evidence = { missing: 0, contradicted: 0 };
+  const accepted = new Set(i.accepted?.keys ?? []);
+  const isAccepted = (path: string, line: number) => accepted.has(lineKey(path, (i.files.get(path) ?? "").split("\n")[line - 1] ?? ""));
 
   for (const f of i.flags) {
     if (f.flag === "entry-decision") {
@@ -152,6 +228,7 @@ export function buildReview(i: ReviewInput): BuiltReview {
     const text = i.files.get(f.file);
     const line = text === undefined ? null : locate(text, f.excerpt);
     if (line === null) { unverifiable.push(f); continue; }
+    if (isAccepted(f.file, line)) continue;
     blocking++;
     if (i.added.get(f.file)?.has(line)) add(f.file, line, flagText(f), suggestionFor(f, text!.split("\n")[line - 1]), true);
     else bodyItems.push(`- \`${f.file}\` line ${line}: "${sanitize(f.excerpt, 160)}" — ${flagText(f)}`);
@@ -165,17 +242,29 @@ export function buildReview(i: ReviewInput): BuiltReview {
     const text = i.files.get(c.file) ?? "";
     const range = c.heading ? headingRange(text, c.heading) : [1, text.split("\n").length] as [number, number];
     if (v.verdict === "verify" && range && text.split("\n").slice(range[0] - 1, range[1]).join("\n").includes("*verify*")) continue;
+    const added = i.added.get(c.file);
+    const first = range && added ? [...added].sort((a, b) => a - b).find((n) => n >= range[0] && n <= range[1]) : undefined;
+    const vline = v.verdict === "verify" && range && added ? verifyLine(text, range, added) : null;
+    const line = vline ?? first;
+    if (line !== undefined && isAccepted(c.file, line)) continue;
     blocking++;
+    evidence[v.verdict === "contradicted" ? "contradicted" : "missing"]++;
     const part = v.verdict === "contradicted"
       ? `**contradicted by judo-ng** (${sanitize(v.citation, 200)}): ${sanitize(v.statement, 300)}${v.correction ? ` → ${sanitize(v.correction, 300)}` : ""}`
-      : `**no evidence found**: ${sanitize(v.statement, 300)} — add a citation (\`repo@sha:path#heading\` or \`repo@sha:path:line\`) or mark it *verify*.${v.note ? ` (${sanitize(v.note, 200)})` : ""}`;
-    const added = i.added.get(c.file);
-    const line = range && added ? [...added].sort((a, b) => a - b).find((n) => n >= range[0] && n <= range[1]) : undefined;
-    if (line !== undefined) add(c.file, line, part, null, false);
+      : `**no evidence found**: ${sanitize(v.statement, 300)} — add a citation (\`repo@sha:path#heading\` or \`repo@sha:path:line\`) or mark it *verify*${vline ? " (the suggestion does)" : ""}.${v.note ? ` (${sanitize(v.note, 200)})` : ""}`;
+    if (vline !== null) add(c.file, vline, caution(part), `${text.split("\n")[vline - 1].replace(/\s+$/, "")} *verify*`, true);
+    else if (line !== undefined) add(c.file, line, caution(part), null, false);
     else bodyItems.push(`- \`${c.file}\`${c.heading ? ` § ${sanitize(c.heading, 120)}` : ""}: ${part}`);
   }
 
   const notes: string[] = [];
+  if (evidence.missing || evidence.contradicted) {
+    notes.push(caution(`**${evidence.missing} platform claim(s) without evidence, ${evidence.contradicted} contradicted by judo-ng.** Each needs a citation or *verify* (no-evidence comments carry a one-click *verify* suggestion); a contradicted claim needs the correction.`));
+  }
+  const a = i.accepted;
+  if (a && (a.applied || a.asIs)) {
+    notes.push(`**Accepted** (resolved without a reply): ${a.applied} accepted suggestion(s) applied${a.commit ? ` in ${a.commit.slice(0, 7)}` : ""}, ${a.asIs} line(s) accepted as they are.`);
+  }
   if (i.outOfScope.length) notes.push(`**Out of scope** (needs a separate PR / maintainer review, not judged here):\n${i.outOfScope.map((p) => `- \`${p}\``).join("\n")}`);
   if (i.unjudged.length) notes.push(`**Not judged** (no valid verdict): ${i.unjudged.map((x) => `\`${x}\``).join(", ")}`);
   if (i.ci.state === "fail") notes.push(`**CI failed:** ${i.ci.failed.map((x) => sanitize(x, 80)).join(", ")}`);
@@ -197,6 +286,7 @@ export function buildReview(i: ReviewInput): BuiltReview {
     ...notes,
     clean ? "" : "Commit the suggestions or answer the threads, then push (or comment `/judo-review`); the next run reviews again. Project-only knowledge belongs in your project's own docs. Guide: `skills/judo-blueprint/references/contribute.md`.",
     buildMarker(i.head, i.runId),
+    buildAcceptedMarker(i.accepted?.keys ?? []),
   ].filter(Boolean).join("\n\n");
   return { body, comments, clean, unverifiable };
 }

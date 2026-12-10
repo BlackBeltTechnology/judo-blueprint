@@ -1,5 +1,5 @@
 name: pr-review
-description: Review open catalog pull requests into develop (judo-ng evidence, generic-only) and post the result as GitHub feedback; never changes content or merges. Task - empty (scan every PR that is our turn), "#<n>" (one PR), plus optional "dry-run".
+description: Review open catalog pull requests into develop (judo-ng evidence, generic-only) and post the result as GitHub feedback; applies only suggestions accepted by resolving their thread without a reply, never merges. Task - empty (scan every PR that is our turn), "#<n>" (one PR), plus optional "dry-run".
 task_required: false
 task_prompt: "Optional: #<pr> and/or dry-run (empty = every open PR that is our turn)"
 max_concurrent: 3
@@ -60,11 +60,29 @@ steps:
     blockedBy: [sync]
     on_error: report
 
-  - id: claims
+  - id: accept
     type: code
     inputs:
       pr: ${{result.next.pr}}
       head: ${{result.next.head}}
+      run_dir: ${{result.next.run_dir}}
+      login: ${{result.auth.login}}
+      repo: ${{result.auth.repo}}
+      dry_run: ${{result.auth.dry_run}}
+      run_id: ${{result.auth.run_id}}
+    outputs:
+      - name: head
+      - name: applied
+      - name: accepted
+    timeout: 600000
+    blockedBy: [next]
+    on_error: report
+
+  - id: claims
+    type: code
+    inputs:
+      pr: ${{result.next.pr}}
+      head: ${{result.accept.head}}
       run_dir: ${{result.next.run_dir}}
     outputs:
       - name: ref
@@ -75,7 +93,7 @@ steps:
       - name: batch_b
       - name: claim_count
     timeout: 600000
-    blockedBy: [next]
+    blockedBy: [accept]
     on_error: report
 
   - id: validate-a
@@ -170,7 +188,7 @@ steps:
     type: code-decision
     inputs:
       pr: ${{result.next.pr}}
-      head: ${{result.next.head}}
+      head: ${{result.accept.head}}
       ref: ${{result.claims.ref}}
       run_dir: ${{result.next.run_dir}}
       queue_path: ${{result.pick.queue_path}}

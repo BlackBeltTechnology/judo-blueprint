@@ -1,5 +1,5 @@
 import type { CodeNodeContext } from "@blackbelt-technology/pi-flows";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { abs, gh, git, join, readJsonl, readText, RUN_ROOT } from "./lib";
 import { addedLines, buildReview, mergeSummary, sanitize, type Claim } from "./pr-lib";
 import { buildPrReport } from "./report-lib";
@@ -32,6 +32,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
     head: scope.sha, runId: input.run_id, files, added: addedLines(readText(join(dir, "diff.txt"))),
     claims, verdicts, flags: readJsonl(join(dir, "generic.jsonl")),
     outOfScope: scope.outOfScope, unjudged, ci: gates.ci, gates: { ok: gates.ok, failures: gates.failures },
+    accepted: existsSync(join(dir, "accepted.json")) ? JSON.parse(readText(join(dir, "accepted.json"))) : undefined,
   });
   const payload = { commit_id: scope.sha, event: "COMMENT", body: review.body, comments: review.comments };
   const reviewPath = join(dir, "review.json");

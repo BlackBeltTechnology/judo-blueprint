@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  addedLines, buildMarker, buildReview, ciState, headingRange, locate, mergeSummary, ourTurn, parseMarker, parseTask, projectId, sanitize,
+  acceptedThreads, addedLines, applyEdits, buildAcceptedMarker, buildMarker, buildReview, lineKey, parseAccepted, parseSuggestion, ciState, headingRange, locate, mergeSummary, ourTurn, parseMarker, parseTask, projectId, sanitize,
 } from "../../.pi/flows/flows/judo/pr-review/pr-lib.ts";
 
 const ME = "maint";
@@ -199,10 +199,34 @@ test("contradicted and unverified claims are commented at the heading block", ()
   ];
   const r = buildReview(b);
   assert.equal(r.clean, false);
-  assert.equal(r.comments.length, 1);
+  assert.equal(r.comments.length, 2);
   assert.equal(r.comments[0].line, 2);
   assert.match(r.comments[0].body, /repo@abcdef1:p:10/);
-  assert.match(r.comments[0].body, /\*verify\*/);
+  assert.equal(r.comments[1].line, 5);
+  assert.match(r.comments[1].body, /no evidence found/);
+});
+
+test("no evidence: comment on the last prose line of the block with a one-click *verify* suggestion", () => {
+  const b = base();
+  b.verdicts = [{ claim_id: "c1", verdict: "verify", statement: "s", citation: null }];
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 1);
+  assert.equal(r.comments[0].line, 5);
+  assert.match(r.comments[0].body, /```suggestion\nThe model module runs first\. \*verify\*\n```/);
+});
+
+test("no evidence: code fences, tables and headings never get *verify*; no prose line -> heading, no suggestion", () => {
+  const text = "# D\n## B\nProse here.\n```\ncode line\n```\n| a | b |\n## C";
+  const b: any = { ...base(), files: new Map([["catalog/d.md", text]]), added: new Map([["catalog/d.md", new Set([2, 3, 4, 5, 6, 7])]]) };
+  b.claims = [{ id: "c1", kind: "doc", file: "catalog/d.md", heading: "B" }];
+  b.verdicts = [{ claim_id: "c1", verdict: "verify", statement: "s" }];
+  let r = buildReview(b);
+  assert.equal(r.comments[0].line, 3);
+  assert.match(r.comments[0].body, /```suggestion\nProse here\. \*verify\*\n```/);
+  b.added = new Map([["catalog/d.md", new Set([2, 5, 7])]]);
+  r = buildReview(b);
+  assert.equal(r.comments[0].line, 2);
+  assert.doesNotMatch(r.comments[0].body, /```suggestion/);
 });
 
 test("verify verdict on a block that already says *verify* is fine", () => {
@@ -285,4 +309,81 @@ test("strip suggests only whole lines or whole sentences", () => {
   const r = buildReview(b);
   assert.equal(r.comments.length, 1);
   assert.doesNotMatch(r.comments[0].body, /```suggestion/);
+});
+
+// ---- accepted threads (resolved without reply) ----
+
+test("lineKey is stable, path-bound and ignores surrounding whitespace", () => {
+  assert.match(lineKey("catalog/a.md", "x"), /^[0-9a-f]{8}$/);
+  assert.equal(lineKey("catalog/a.md", "  x "), lineKey("catalog/a.md", "x"));
+  assert.notEqual(lineKey("catalog/a.md", "x"), lineKey("catalog/b.md", "x"));
+});
+
+test("accepted marker round trip, reading several bodies", () => {
+  const b = `text\n${buildAcceptedMarker(["0000000a", "0000000b"])}`;
+  assert.deepEqual(parseAccepted(b), ["0000000a", "0000000b"]);
+  assert.deepEqual(parseAccepted("none"), []);
+  assert.equal(buildAcceptedMarker([]), "");
+  assert.deepEqual(parseAccepted("<!-- judo-pr-review-accepted zz <x> -->"), []);
+});
+
+test("parseSuggestion reads the suggestion block; empty block deletes", () => {
+  assert.equal(parseSuggestion("**m** (strip)\n\n```suggestion\n\n```"), "");
+  assert.equal(parseSuggestion("**r**\n\n```suggestion\nNew line.\n```"), "New line.");
+  assert.equal(parseSuggestion("**no evidence found**: x"), null);
+});
+
+const th = (over: any = {}) => ({ isResolved: true, reviewId: "R1", path: "catalog/d.md", line: 4, comments: [{ author: ME, body: "b" }], ...over });
+
+test("acceptedThreads: resolved, ours, last review, no reply", () => {
+  const ts = [th(), th({ isResolved: false }), th({ reviewId: "R0" }), th({ comments: [{ author: ME, body: "b" }, { author: "c", body: "no" }] }), th({ comments: [{ author: "other", body: "b" }] })];
+  assert.deepEqual(acceptedThreads(ts, "R1", ME), [ts[0]]);
+});
+
+test("applyEdits replaces and deletes lines bottom-up, skips duplicates and out-of-range", () => {
+  const r = applyEdits("a\nb\nc\nd", [{ line: 2, replacement: "B" }, { line: 4, replacement: "" }, { line: 2, replacement: "X" }, { line: 9, replacement: "z" }]);
+  assert.equal(r.text, "a\nB\nc");
+  assert.deepEqual(r.applied.sort(), [2, 4]);
+  assert.deepEqual(r.skipped.sort(), [2, 9]);
+});
+
+test("buildReview drops flags and verdicts on accepted lines; they do not block clean", () => {
+  const b: any = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "Full build about 1:08 min on a mid-size application.", reason: "r" }];
+  b.verdicts = [{ claim_id: "c1", verdict: "verify", statement: "s" }];
+  assert.equal(buildReview(b).clean, false);
+  const lines = FILE.split("\n");
+  b.accepted = { keys: [lineKey("catalog/d.md", lines[3]), lineKey("catalog/d.md", lines[4])], applied: 0, asIs: 2 };
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 0);
+  assert.equal(r.clean, true);
+  assert.deepEqual(parseAccepted(r.body).sort(), [...b.accepted.keys].sort());
+  assert.equal(parseMarker(r.body), HEAD);
+});
+
+test("buildReview notes applied suggestions", () => {
+  const b: any = base();
+  b.accepted = { keys: ["0000000a"], applied: 3, asIs: 1, commit: "c".repeat(40) };
+  assert.match(buildReview(b).body, /3 accepted suggestion\(s\) applied in cccccc/);
+});
+
+test("evidence verdicts are red CAUTION alerts inline and counted in the review body; suggestion stays outside", () => {
+  const b = base();
+  b.verdicts = [
+    { claim_id: "c1", verdict: "verify", statement: "line one\nline two" },
+    { claim_id: "c1", verdict: "contradicted", statement: "s", citation: "r@abcdef1:p:1", correction: "c" },
+  ];
+  const r = buildReview(b);
+  const v = r.comments.find((c) => /no evidence found/.test(c.body))!;
+  assert.match(v.body, /^> \[!CAUTION\]\n> \*\*no evidence found\*\*: line one\n> line two/);
+  assert.match(v.body, /\n\n```suggestion\n/);
+  assert.match(r.comments.find((c) => /contradicted/.test(c.body))!.body, /^> \[!CAUTION\]\n> \*\*contradicted by judo-ng\*\*/);
+  assert.match(r.body, /> \[!CAUTION\]\n> \*\*1 platform claim\(s\) without evidence, 1 contradicted by judo-ng\.\*\*/);
+});
+
+test("generic flags are not alerts and add no CAUTION to the body", () => {
+  const b = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "Full build about 1:08 min on a mid-size application.", reason: "r" }];
+  const r = buildReview(b);
+  assert.doesNotMatch(r.comments[0].body + r.body, /\[!CAUTION\]/);
 });
