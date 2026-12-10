@@ -74,8 +74,9 @@ judo-ng is never pulled whole: do not clone, do not search code across repos, fe
    - `contradicted`: the doc or code states otherwise. Cite it and give the correct fact in `correction`.
    - `verify`: nothing decides it, a repo is inaccessible, or a version cannot be resolved. Say why in `note`.
    Never mark a statement supported from a plan, from the claim's own wording, or from memory. Every verdict must come from a tool call you made in this run.
+5. Excerpt: for `contradicted` and `verify`, copy the passage of the claim text where the statement is made, **verbatim and from one line** (a sentence or clause, at most 200 characters, no line break, no Markdown you did not see). The review highlights the paragraph around it; without a verbatim excerpt the comment lands in the wrong place.
 
-Verdict line: `{"claim_id": "...", "statement": "...", "verdict": "supported|contradicted|verify", "citation": "... or null", "correction": "... or null", "note": "<=200 chars"}`.
+Verdict line: `{"claim_id": "...", "statement": "...", "verdict": "supported|contradicted|verify", "excerpt": "... or null", "citation": "... or null", "correction": "... or null", "note": "<=200 chars"}`.
 Every claim id in the batch must have at least one line. For a claim with no platform statement, write one line with `verdict: "supported"`, `citation: null` and `note: "no platform statement"`.
 
 Finish with `verdicts_jsonl` (all lines, newline-separated, no surrounding text), `judged` (number of lines) and `counts` (one line of counts per verdict).

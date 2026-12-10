@@ -1,10 +1,10 @@
 import type { CodeNodeContext } from "@blackbelt-technology/pi-flows";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { abs, gh, git, join, readJsonl, readText, RUN_ROOT } from "./lib";
-import { addedLines, buildReview, mergeSummary, sanitize, type Claim } from "./pr-lib";
+import { addedLines, buildReview, mergeSummary, sanitize, supersededThreads, type Claim } from "./pr-lib";
 import { buildPrReport } from "./report-lib";
 
-type Branch = "more" | "done";
+type Branch = "more" | "rescan" | "done";
 interface Input { pr: string; head: string; ref: string; run_dir: string; queue_path: string; login: string; repo: string; dry_run: string; run_id: string }
 interface Output { outcome: string; review_url: string }
 
@@ -12,6 +12,29 @@ const LABELS = {
   clean: { name: "catalog:review-clean", color: "2da44e", description: "judo-pr-review: ready for a maintainer to merge" },
   changes: { name: "catalog:needs-changes", color: "d93f0b", description: "judo-pr-review: see the review comments" },
 };
+
+const THREADS = `query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){pullRequest(number:$n){
+ reviewThreads(first:100){nodes{id isResolved path originalLine comments(first:2){nodes{id author{login} body isMinimized}}}}}}}`;
+const MINIMIZE = "mutation($id:ID!){minimizeComment(input:{subjectId:$id,classifier:OUTDATED}){minimizedComment{isMinimized}}}";
+const RESOLVE = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}";
+
+/** The new review replaces our earlier threads nobody touched: hide them as outdated and resolve them (no notification). */
+async function supersede(input: Input, ctx: CodeNodeContext): Promise<void> {
+  const [owner, name] = input.repo.split("/");
+  const r = await gh(["api", "graphql", "-f", `query=${THREADS}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `n=${input.pr}`], ctx.cwd, ctx.signal);
+  if (!r.ok) { ctx.logger(`supersede: ${sanitize(r.err, 200)}`); return; }
+  const nodes = JSON.parse(r.out)?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? [];
+  const threads = nodes.map((t: any) => ({
+    id: t.id, isResolved: t.isResolved, reviewId: null, path: t.path, line: t.originalLine,
+    commentId: t.comments.nodes[0]?.id, comments: t.comments.nodes.map((c: any) => ({ author: c.author?.login ?? "", body: c.body ?? "", minimized: !!c.isMinimized })),
+  }));
+  const old = supersededThreads(threads, input.login);
+  for (const t of old) {
+    await gh(["api", "graphql", "-f", `query=${MINIMIZE}`, "-f", `id=${t.commentId}`], ctx.cwd, ctx.signal);
+    await gh(["api", "graphql", "-f", `query=${RESOLVE}`, "-f", `id=${t.id}`], ctx.cwd, ctx.signal);
+  }
+  if (old.length) ctx.logger(`superseded ${old.length} untouched thread(s) of earlier reviews`);
+}
 
 /** The only step that talks to GitHub with review content: one review, one label, and a merge-ready mention when clean. */
 export default async function (input: Input, ctx: CodeNodeContext): Promise<{ branch: Branch } & Output> {
@@ -28,11 +51,12 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
     if (!String(c.path).startsWith("catalog/") || c.status === "D") continue;
     files.set(c.path, (await git(["show", `${input.ref}:${c.path}`], ctx.cwd)).out);
   }
+  const accepted = existsSync(join(dir, "accepted.json")) ? JSON.parse(readText(join(dir, "accepted.json"))) : undefined;
   const review = buildReview({
     head: scope.sha, runId: input.run_id, files, added: addedLines(readText(join(dir, "diff.txt"))),
     claims, verdicts, flags: readJsonl(join(dir, "generic.jsonl")),
     outOfScope: scope.outOfScope, unjudged, ci: gates.ci, gates: { ok: gates.ok, failures: gates.failures },
-    accepted: existsSync(join(dir, "accepted.json")) ? JSON.parse(readText(join(dir, "accepted.json"))) : undefined,
+    accepted, open: accepted?.open,
   });
   const payload = { commit_id: scope.sha, event: "COMMENT", body: review.body, comments: review.comments };
   const reviewPath = join(dir, "review.json");
@@ -46,6 +70,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
     ctx.logger(`dry run: review written to ${input.run_dir}/review.json (${review.comments.length} inline)`);
   } else {
     const api = `repos/${input.repo}`;
+    await supersede(input, ctx);
     let r = await gh(["api", "-X", "POST", `${api}/pulls/${input.pr}/reviews`, "--input", reviewPath], ctx.cwd, ctx.signal);
     if (!r.ok && review.comments.length) {
       // A comment GitHub cannot anchor fails the whole review: fold the inline comments into the body and retry once.
@@ -75,5 +100,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
 
   const q = JSON.parse(readFileSync(abs(ctx.cwd, input.queue_path), "utf8"));
   ctx.setSummary(`#${input.pr}: ${outcome}, ${review.comments.length} inline${url ? `, ${url}` : ""}`);
-  return { branch: q.pos < q.items.length ? "more" : "done", outcome, review_url: url };
+  // After the last queued PR: scan again (replies or resolutions may have arrived), except in a dry run (nothing changes).
+  const branch: Branch = q.pos < q.items.length ? "more" : input.dry_run === "true" ? "done" : "rescan";
+  return { branch, outcome, review_url: url };
 }

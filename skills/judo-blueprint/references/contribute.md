@@ -91,10 +91,10 @@ Answer each thread in one of three ways:
 | You | Means | The next run |
 |---|---|---|
 | **Resolve** the thread, no reply, no commit | Accepted | Commits every accepted suggestion to your branch in one commit, then reviews again. An accepted line without a suggestion stays as it is and is not flagged again, except `no evidence found` and `contradicted by judo-ng`: they need a citation or *verify* |
-| **Reply** in the thread | You disagree or explain | Judges the line again; a maintainer reads your reply |
+| **Reply** with the actual behaviour (a judo-ng citation) or why the text is generic | You explain | Judges the reply: resolves the thread when it settles the flag, otherwise answers why it is still open. Project names and measurements are never settled by a reply |
 | **Push** your own commits | You fixed it yourself | Reviews the new head; resolutions from before the push do not count |
 
-To accept everything at once, resolve every thread and leave the branch alone; to apply some suggestions yourself, use *Add suggestion to batch* and *Commit suggestions* in *Files changed* (one commit). The next run reviews the PR again when you push new commits, when every thread of its last review is resolved or answered, when you re-request a review, or when you comment `/judo-review`. If you disagree with a flag, reply in its thread with your reason; a maintainer reads it.
+To accept everything at once, resolve every thread and leave the branch alone; to apply some suggestions yourself, use *Add suggestion to batch* and *Commit suggestions* in *Files changed* (one commit). The next run reviews the PR again when you push new commits, when you reply in a thread, when every thread of its last review is resolved or answered, when you re-request a review, or when you comment `/judo-review`. If you disagree with a flag, reply in its thread with your reason; a maintainer reads it.
 
 When the PR is clean and CI is green, the review mentions the maintainer with a summary, and the maintainer merges it on GitHub. Then re-index your app's kb.
 

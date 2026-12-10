@@ -42,7 +42,17 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
   const queue_path = `${RUN_ROOT}/queue.json`;
   const selection: any[] = [];
   const candidates: any[] = [];
-  if (input.pr) {
+  // The flow loops back here after the last queued PR until no PR is our turn. Only the first pass takes a requested
+  // PR unconditionally; later passes take it only when it is our turn again (a reply or resolution during the run).
+  const runPath = join(root, "RUN.json");
+  const run = JSON.parse(readFileSync(runPath, "utf8"));
+  const pass = (run.passes ?? 0) + 1;
+  if (input.pr && pass > 1) {
+    const pr = await ghJson(["pr", "view", input.pr, "--json", FIELDS], ctx.cwd, ctx.signal);
+    const t = pr.state === "OPEN" ? ourTurn(await snapshot(input.repo, pr, ctx.cwd, ctx.signal), input.login) : { turn: false, reason: pr.state };
+    selection.push({ pr: pr.number, take: t.turn, reason: t.reason });
+    if (t.turn) candidates.push(pr);
+  } else if (input.pr) {
     const pr = await ghJson(["pr", "view", input.pr, "--json", FIELDS], ctx.cwd, ctx.signal);
     const bad = pr.state !== "OPEN" ? `PR #${pr.number} is ${pr.state}` : pr.baseRefName !== "develop" ? `PR #${pr.number} targets ${pr.baseRefName}` : "";
     selection.push({ pr: pr.number, take: !bad, reason: bad || "requested" });
@@ -63,11 +73,14 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
     reason: selection.find((s) => s.pr === pr.number)?.reason ?? "",
   }));
   writeFileSync(join(root, "queue.json"), JSON.stringify({ items, pos: 0 }, null, 1));
-  const runPath = join(root, "RUN.json");
-  const run = JSON.parse(readFileSync(runPath, "utf8"));
-  writeFileSync(runPath, JSON.stringify({ ...run, selection }, null, 1));
+  const tagged = selection.map((s) => (pass > 1 ? { ...s, reason: `pass ${pass}: ${s.reason}` } : s));
+  writeFileSync(runPath, JSON.stringify({ ...run, passes: pass, selection: [...(run.selection ?? []), ...tagged] }, null, 1));
   for (const s of selection) ctx.logger(`#${s.pr}: ${s.take ? "review" : "skip"} (${s.reason})`);
   if (!items.length) {
+    if (pass > 1) {
+      ctx.setSummary(`pass ${pass}: nothing pending`);
+      return { branch: "nothing", queue_path, count: "0", reason: "nothing: no PR pending after the last pass" };
+    }
     const reason = input.pr ? selection[0].reason
       : selection.length ? `no open PR is our turn (${selection.length} open)` : "no open PR into develop";
     ctx.setSummary(`nothing: ${reason}`);

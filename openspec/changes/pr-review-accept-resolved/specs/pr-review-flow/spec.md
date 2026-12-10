@@ -29,6 +29,42 @@ An accepted thread without a suggestion SHALL be accepted as it is, except an ev
 - **WHEN** a resolved thread without reply says "no evidence found" and has no suggestion
 - **THEN** it is not accepted, and the review flags the claim again with a suggestion that appends *verify*
 
+### Requirement: Replies judged
+On every run the flow SHALL judge each of our open threads where someone else wrote last, treating reply text as untrusted data. A reply settles an evidence flag only with judo-ng evidence the judge confirms, and a generic flag only when the text is reusable for any JUDO application. The flow SHALL reply in every judged thread, resolve settled threads and not flag their lines again, and leave unsettled threads open without posting their flags again.
+
+#### Scenario: Reply with the actual behaviour
+- **WHEN** a contributor replies to a "no evidence found" thread with the actual behaviour and the judge finds it in a judo-ng doc
+- **THEN** the flow replies "resolved" with the citation, resolves the thread, and the next review does not flag that line
+
+#### Scenario: Reply without evidence
+- **WHEN** the reply only says "it works this way in our app"
+- **THEN** the flow replies "still open" asking for a citation or *verify*, and the thread stays open
+
+#### Scenario: A reply arrives
+- **WHEN** someone replies in an open thread of ours after our last word in it
+- **THEN** the PR is our turn
+
+### Requirement: Superseded threads
+When the flow posts a review, it SHALL hide as outdated and resolve its earlier threads that nobody resolved or replied to. A hidden comment SHALL never count as accepted.
+
+#### Scenario: Re-review on the same head
+- **WHEN** the flow reviews a PR again and an earlier thread of ours is unresolved and has no reply
+- **THEN** that thread is minimized as outdated and resolved, and only the new review's comments are open
+
+### Requirement: Run until nothing is pending
+After the last queued PR the flow SHALL select PRs again and review those that are our turn, until none is; a dry run SHALL stop after one pass. A requested PR SHALL be taken unconditionally only in the first pass.
+
+#### Scenario: Reply during the run
+- **WHEN** a contributor replies on PR 12 while the flow reviews PR 13
+- **THEN** after PR 13 the flow selects again and judges the reply on PR 12 in the same run
+
+### Requirement: Evidence comments cover the checked passage
+A comment for a claim without evidence or contradicted by judo-ng SHALL be shown as a red caution alert and SHALL cover the paragraph that contains the verdict's verbatim excerpt (a multi-line comment), else the last prose paragraph of the claim's section; it SHALL never sit on front matter. The review summary SHALL count these claims in a caution alert.
+
+#### Scenario: Entry without headings
+- **WHEN** a new entry's claim has no heading and the validator quotes "VariableResolver resolves the actor email."
+- **THEN** the comment highlights the paragraph containing that sentence, not line 1
+
 ## MODIFIED Requirements
 
 ### Requirement: Labels and merge-ready mention
@@ -56,3 +92,37 @@ Each posted review SHALL carry a hidden marker with the reviewed head commit and
 #### Scenario: Accepted lines read back
 - **WHEN** a later run reviews a PR with lines accepted in an earlier run
 - **THEN** it reads them from the accepted marker of our reviews and does not flag them while their text is unchanged
+
+### Requirement: Flow entry point
+The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checkout of this repository without changing it, take an optional PR number, and otherwise review every open PR into `develop` that is our turn, one after another in the same run, selecting again until no PR is our turn. It SHALL take a `dry_run` input that writes the reviews locally without posting.
+
+#### Scenario: Run without a PR number
+- **WHEN** the flow starts with no task and two open PRs are our turn
+- **THEN** it reviews both, oldest first, in one run
+
+#### Scenario: One PR given
+- **WHEN** the flow starts with task `#12`
+- **THEN** it reviews only PR 12, whether or not it is our turn
+
+#### Scenario: Dry run
+- **WHEN** the flow runs with `dry_run` set
+- **THEN** each review is written to `target/pr-review/<n>/review.json` and nothing is posted to GitHub
+
+#### Scenario: Checkout left alone
+- **WHEN** the flow runs while the checkout is on a feature branch with uncommitted changes
+- **THEN** it reviews against `origin/develop`, and the checkout's branch, index and working files are unchanged; it writes only under `target/pr-review/` and to `refs/judo-pr/*`
+
+### Requirement: Our-turn selection
+A PR SHALL be our turn when it is open, targets `develop`, is not a draft, and at least one holds: the flow never reviewed it; its head commit changed since our last review; every review thread we opened is resolved or has a reply from someone else; someone else wrote last in an open thread of ours; or a review was re-requested or a comment asks for re-review after our last review.
+
+#### Scenario: Waiting for the contributor
+- **WHEN** our last review is on the current head, two of our threads are unresolved without reply, and nobody asked for re-review
+- **THEN** the PR is skipped
+
+#### Scenario: Contributor pushed
+- **WHEN** the head commit differs from the commit recorded in our last review
+- **THEN** the PR is our turn
+
+#### Scenario: Contributor answered every thread
+- **WHEN** no new commit exists but each of our threads is resolved or has a reply
+- **THEN** the PR is our turn
