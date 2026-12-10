@@ -16,7 +16,7 @@
 ## 3. Per-PR review
 
 - [x] 3.1 Code step `fetch`: `git fetch origin pull/<n>/head:refs/judo-pr/<n>`, derive `project_id` from `contrib/<id>/...` or the `catalog(<id>):` commit prefix; run `branch-claims` on `develop...refs/judo-pr/<n>` into the PR run dir; verify claims exist for the rackinspect PR
-- [ ] 3.2 Keep `sync` once per run (skip when already synced in this run); verify the second PR in a run does not re-sync
+- [x] 3.2 Keep `sync` once per run (skip when already synced in this run); verify the second PR in a run does not re-sync
 - [x] 3.3 Reword `judo-generic-checker.md` and `judo-evidence-validator.md` for PRs (`hold` = "not merged; move to your project's docs"), inputs `pr`, `ref`; verify `flow_agents` op `list` shows no validation errors
 - [x] 3.4 Reuse `collect` for validation and redo (max 2); add the "excerpt occurs verbatim in the PR file" check; verify a fixture flag with a non-matching excerpt lands in the report as unverifiable
 - [x] 3.5 Code step `gates`: temp worktree of `develop`, replace `catalog/` and `PROJECTS.md` with `git archive refs/judo-pr/<n>` output, run `develop`'s `check-all`; read `gh pr checks`; never check out the PR ref; verify with a test PR that edits `check-all` (e.g. adds `exit 1`) that the gate result is unaffected
