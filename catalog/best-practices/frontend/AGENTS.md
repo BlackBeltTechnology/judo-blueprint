@@ -15,6 +15,8 @@
 | `autocomplete-range-override.md` | A dialog or page hook replaces the data source of a relation autocomplete so the options are filtered by the owner's current context instead of the generic range query. |
 | `binary-blob-url-hook.md` | A React hook that downloads a binary attribute through the generated access service and returns an object URL for img, video or embed elements, revoking the previous URL on change and on unmount, with |
 | `breadcrumb-navigation-context.md` | Navigation goes through one context hook that keeps a breadcrumb stack, giving forward, back and reset semantics independent of browser history, plus a visual breadcrumb trail. |
+| `card-relation-accent-rail-progress.md` | card-relation-accent-rail-progress |
+| `cards-container-refresh-bridge.md` | cards-container-refresh-bridge |
 | `centralized-error-handling-validation-map.md` | One error-handling function turns failed service calls into a field-to-message validation map for inline form errors, or into toasts, so every call site uses the same catch block. |
 | `column-filter-provider-pattern.md` | In a hand-written table page, column definitions and filter options are extracted into provider functions or page hooks that take the localization object, so the page keeps only layout and data fetchi |
 | `complete-frontend-replacement.md` | Replace all generated pages, routing, layout and theme with a hand-built app while still consuming the generated service layer and transfer object types, for UX that diverges from CRUD or for referenc |
