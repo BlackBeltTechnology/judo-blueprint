@@ -32,7 +32,7 @@
 
 - [x] 5.1 `pin-source`: accept a tag, SHA or literal `develop`; remove `--branch`; reject other branch names; update its docstring; add `tests/scripts/test_pin_source.py` for `develop`, a tag and `contrib/x/y`; verify `check-all` unit gate passes
 - [x] 5.2 Delete `skills/judo-catalog-maintain/scripts/branch-review`; update `branch-claims` docstring; verify `rg -n "branch-review|project/<" skills .pi/skills .pi/flows` returns only intended hits
-- [ ] 5.3 CI: change push trigger `project/**` to `contrib/**` in `.github/workflows/validate-blueprints.yml`; verify on the feature PR that checks run
+- [x] 5.3 CI: change push trigger `project/**` to `contrib/**` in `.github/workflows/validate-blueprints.yml`; verify on the feature PR that checks run
 - [x] 5.4 `skills/judo-blueprint/references/contribute.md`: rewrite for PRs (branch, commit, `check-all`, `gh pr create --base develop`, reading the review, committing suggestions, moving project-only content to the project's docs, `/judo-review`, judo-ng citation); verify every command and link in it
 - [x] 5.5 `skills/judo-catalog-maintain/references/merge-criteria.md`: gates for PRs (CI green, clean review on current head), maintainer merges on GitHub, no merge commit records; verify links
 - [x] 5.6 `skills/judo-blueprint/SKILL.md` and `.pi/skills/judo-catalog-expand/SKILL.md` §4: PR model and `/judo:pr-review`; verify `path-lint` and `content-guard` pass in `check-all`
@@ -43,7 +43,7 @@
 
 - [x] 6.1 Open a PR from `project/rackinspect` into `develop`; run `/judo:pr-review #<n>` with `dry_run`, inspect `review.json`, then run live; verify the review, label and inline suggestions appear on GitHub and a second run skips the PR (not our turn)
 - [x] 6.2 Comment `/judo-review` on the rackinspect PR (lighter live check agreed with the user; resolving all threads would hide the open feedback); verify the next scan selects it with reason "/judo-review comment". The thread rule is covered by `tests/flows/pr-lib.test.ts`
-- [ ] 6.3 Run `skills/judo-catalog-maintain/scripts/check-all` on the feature branch and `openspec validate contribute-via-pr-review --strict`; both pass
+- [x] 6.3 Run `skills/judo-catalog-maintain/scripts/check-all` on the feature branch and `openspec validate contribute-via-pr-review --strict`; both pass
 
 ## Workflow follow-up
 
