@@ -117,7 +117,7 @@ When a PR changes files outside `catalog/` (other than its project's row in `PRO
 - **THEN** the entry is reviewed, the agent file is listed as out of scope, and the PR gets no merge-ready comment
 
 ### Requirement: Labels and merge-ready mention
-After each review the flow SHALL set exactly one of the labels `catalog:needs-changes` or `catalog:review-clean`. A PR SHALL be clean when it has no open flag, every claim has evidence or *verify*, CI is green and nothing is out of scope; flags on accepted lines are not open. While any CI check is pending the flow SHALL wait for it, at most 15 minutes. On a clean PR the flow SHALL post a comment that mentions the `gh` user running the flow and summarises what the PR adds. The flow SHALL NOT merge.
+After each review the flow SHALL set exactly one of the labels `catalog:needs-changes` or `catalog:review-clean`. A PR SHALL be clean when it has no open flag (flags on accepted lines are not open), every claim has evidence or *verify*, CI is green and nothing is out of scope. The flow SHALL wait at most 15 minutes for pending CI. On a clean PR the flow SHALL post a comment that mentions the `gh` user running the flow and summarises what the PR adds. The flow SHALL NOT merge.
 
 #### Scenario: Clean PR
 - **WHEN** the review finds nothing and CI is green
