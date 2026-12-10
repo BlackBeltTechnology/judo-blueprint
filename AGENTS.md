@@ -12,7 +12,7 @@ The JUDO catalog (platform agent-docs, model blueprints, best practices) as a kb
 | `catalog/model-blueprints/<id>/` | `BLUEPRINT.md`, `model.md` (Mermaid diagram), `backend.md`, `frontend.md` |
 | `catalog/best-practices/<domain>/<id>.md` | Practices for model, backend, frontend, project (repository layout) |
 | `skills/` | `judo-blueprint`, `judo-model-mermaid`, `judo-blueprint-author`, `judo-catalog-maintain`, `judo-session-distill`, shared `_lib` |
-| `openspec/specs/` | Main specs (8 capabilities) |
+| `openspec/specs/` | Main specs (10 capabilities) |
 | `openspec/changes/archive/2026-11-16-restructure-blueprints-for-kb/` | The archived restructure change: proposal, design, `tasks.md` (follow-ups at the end), sweep and gap records |
 | `.pi/flows/flows/judo/pr-review/` | Flow `/judo:pr-review`: reviews open catalog PRs into `develop` (judo-ng evidence, generic-only, `develop`'s gates on the PR's catalog, CI), posts one review with inline suggestions and a `catalog:needs-changes` / `catalog:review-clean` label; never changes content or merges. Agents in `.pi/flows/agents/` |
 | `.pi/automation/judo-pr-review/` | Dashboard automation: runs `/judo:pr-review` daily at 16:00 on the maintainer's machine (hidden, archived on end) |
