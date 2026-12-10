@@ -1,12 +1,12 @@
 # pr-review-flow Specification
 
 ## Purpose
-Reviews open catalog pull requests against the merge criteria and judo-ng evidence, and returns the result as GitHub feedback that contributors act on, without changing content or merging.
+Reviews open catalog pull requests against the merge criteria and judo-ng evidence and returns the result as GitHub feedback that contributors act on; judges their replies, applies only the suggestions they accept by resolving a thread, and never merges.
 
 ## Requirements
 
 ### Requirement: Flow entry point
-The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checkout of this repository without changing it, take an optional PR number, and otherwise review every open PR into `develop` that is our turn, one after another in the same run. It SHALL take a `dry_run` input that writes the reviews locally without posting.
+The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checkout of this repository without changing it and review in one run, one after another, every open PR into `develop` that is our turn, selecting again until no PR is our turn. A task of PR numbers or `all` SHALL force those PRs, or every open catalog PR, into the first pass. It SHALL take a `dry_run` input that writes the reviews locally without posting.
 
 #### Scenario: Run without a PR number
 - **WHEN** the flow starts with no task and two open PRs are our turn
@@ -15,6 +15,10 @@ The repository SHALL ship a pi flow `judo:pr-review`. It SHALL run in any checko
 #### Scenario: One PR given
 - **WHEN** the flow starts with task `#12`
 - **THEN** it reviews only PR 12, whether or not it is our turn
+
+#### Scenario: All PRs
+- **WHEN** the flow starts with task `all` and PRs 12 and 13 are open catalog PRs, neither our turn
+- **THEN** it reviews both in one run
 
 #### Scenario: Dry run
 - **WHEN** the flow runs with `dry_run` set
@@ -39,7 +43,7 @@ The flow SHALL validate every agent verdict and flag: well-formed JSON, a known 
 - **THEN** the flag is not posted inline and is reported as unverifiable in the local report
 
 ### Requirement: Our-turn selection
-A PR SHALL be our turn when it is open, targets `develop`, is not a draft, and at least one holds: the flow never reviewed it; its head commit changed since our last review; every review thread we opened is resolved or has a reply from someone else; or a review was re-requested or a comment asks for re-review after our last review.
+A PR SHALL be our turn when it is open, targets `develop`, is not a draft, and at least one holds: the flow never reviewed it; its head commit changed since our last review; every review thread we opened is resolved or has a reply from someone else; someone else wrote last in an open thread of ours; or a review was re-requested or a comment asks for re-review after our last review.
 
 #### Scenario: Waiting for the contributor
 - **WHEN** our last review is on the current head, two of our threads are unresolved without reply, and nobody asked for re-review
@@ -113,7 +117,7 @@ When a PR changes files outside `catalog/` (other than its project's row in `PRO
 - **THEN** the entry is reviewed, the agent file is listed as out of scope, and the PR gets no merge-ready comment
 
 ### Requirement: Labels and merge-ready mention
-After each review the flow SHALL set exactly one of the labels `catalog:needs-changes` or `catalog:review-clean`. A PR SHALL be clean when it has no open flag, every claim has evidence or *verify*, CI is green and nothing is out of scope. On a clean PR the flow SHALL post a comment that mentions the `gh` user running the flow and summarises what the PR adds. The flow SHALL NOT merge.
+After each review the flow SHALL set exactly one of the labels `catalog:needs-changes` or `catalog:review-clean`. A PR SHALL be clean when it has no open flag, every claim has evidence or *verify*, CI is green and nothing is out of scope; flags on accepted lines are not open. While any CI check is pending the flow SHALL wait for it, at most 15 minutes. On a clean PR the flow SHALL post a comment that mentions the `gh` user running the flow and summarises what the PR adds. The flow SHALL NOT merge.
 
 #### Scenario: Clean PR
 - **WHEN** the review finds nothing and CI is green
@@ -123,12 +127,20 @@ After each review the flow SHALL set exactly one of the labels `catalog:needs-ch
 - **WHEN** the review has at least one flag
 - **THEN** the PR is labelled `catalog:needs-changes` and no merge-ready comment is posted
 
+#### Scenario: Clean after accepting
+- **WHEN** every remaining flag of a PR is on an accepted line, the accepted suggestions were applied and CI turns green within 15 minutes
+- **THEN** the PR is labelled `catalog:review-clean` and the merge-ready comment is posted in the same run
+
 ### Requirement: Review record
-Each posted review SHALL carry a hidden marker with the reviewed head commit, and the flow SHALL write `target/pr-review/<n>/REPORT.md` with the selection reason, verdicts, flags, gate and CI results and the posted review URL.
+Each posted review SHALL carry a hidden marker with the reviewed head commit and a hidden marker with every accepted line so far, and the flow SHALL write `target/pr-review/<n>/REPORT.md` with the selection reason, verdicts, flags, gate and CI results and the posted review URL.
 
 #### Scenario: Marker read back
 - **WHEN** the next run inspects a PR the flow reviewed before
 - **THEN** it reads the reviewed head commit from the marker of our latest review
+
+#### Scenario: Accepted lines read back
+- **WHEN** a later run reviews a PR with lines accepted in an earlier run
+- **THEN** it reads them from the accepted marker of our reviews and does not flag them while their text is unchanged
 
 ### Requirement: Daily automation
 The repository SHALL ship a dashboard automation that runs `judo:pr-review` daily at 16:00 local time on the maintainer's machine, hidden from the main board, with runs queued rather than dropped, and archived when they end.
@@ -136,3 +148,75 @@ The repository SHALL ship a dashboard automation that runs `judo:pr-review` dail
 #### Scenario: Scheduled run with nothing to do
 - **WHEN** the automation fires and no PR is our turn
 - **THEN** the flow ends with outcome `nothing` and the session is archived
+
+### Requirement: Accepted threads
+A thread of any of our reviews on the head recorded in our latest review SHALL count as accepted when it is resolved, by anyone, and has no reply (one thread per line). When a commit without the trailer `Judo-PR-Review: accepted` follows that head, or the head is no ancestor of the current head, no thread SHALL count as accepted.
+
+#### Scenario: Reply in the thread
+- **WHEN** a resolved thread has a reply
+- **THEN** it is not accepted, its suggestion is not applied, and the review judges its line again
+
+#### Scenario: Contributor pushed as well
+- **WHEN** threads are resolved and the contributor also pushed a commit after our last review
+- **THEN** no thread counts as accepted, nothing is applied, and the PR is reviewed as a new head
+
+### Requirement: Applying accepted suggestions
+When the current head equals the recorded head, the flow SHALL commit the suggestions of all accepted threads to the PR branch in one commit with the trailer, as a fast-forward update only, and SHALL review the new head in the same run. Accepted lines SHALL NOT be flagged again while their text is unchanged and SHALL NOT keep the PR from being clean. A dry run SHALL apply nothing.
+
+#### Scenario: Resolved without reply
+- **WHEN** our last review is on the current head and a contributor resolves 18 threads with suggestions and 2 generic flags without, none with a reply
+- **THEN** the flow commits the 18 suggestions in one commit, reviews the new head, and neither the 18 nor the 2 lines are flagged again
+
+#### Scenario: Branch moved during the run
+- **WHEN** the fast-forward update of the PR branch is rejected
+- **THEN** nothing is applied, the threads with suggestions are flagged again, and the run continues
+
+### Requirement: Evidence verdicts stay open
+An accepted thread without a suggestion SHALL be accepted as it is, except an evidence verdict (no evidence found, contradicted by judo-ng). A no-evidence comment SHALL sit on the last prose line of its section and suggest appending *verify* to it.
+
+#### Scenario: Resolved evidence verdict
+- **WHEN** a resolved thread without reply says "no evidence found" and has no suggestion
+- **THEN** it is not accepted, and the review flags the claim again with a suggestion that appends *verify*
+
+### Requirement: Replies judged
+On every run the flow SHALL judge each of our open threads where someone else wrote last, treating reply text as untrusted data. A reply settles an evidence flag only with judo-ng evidence the judge confirms, and a generic flag only when the text is reusable for any JUDO application. The flow SHALL reply in every judged thread, resolve settled threads and not flag their lines again, and leave unsettled threads open without posting their flags again.
+
+#### Scenario: Reply with the actual behaviour
+- **WHEN** a contributor replies to a "no evidence found" thread with the actual behaviour and the judge finds it in a judo-ng doc
+- **THEN** the flow replies "resolved" with the citation, resolves the thread, and the next review does not flag that line
+
+#### Scenario: Reply without evidence
+- **WHEN** the reply only says "it works this way in our app"
+- **THEN** the flow replies "still open" asking for a citation or *verify*, and the thread stays open
+
+#### Scenario: A reply arrives
+- **WHEN** someone replies in an open thread of ours after our last word in it
+- **THEN** the PR is our turn
+
+### Requirement: Superseded threads
+When the flow posts a review, it SHALL hide as outdated and resolve its earlier threads that nobody resolved or replied to. A hidden comment SHALL never count as accepted.
+
+#### Scenario: Re-review on the same head
+- **WHEN** the flow reviews a PR again and an earlier thread of ours is unresolved and has no reply
+- **THEN** that thread is minimized as outdated and resolved, and only the new review's comments are open
+
+### Requirement: Run until nothing is pending
+After the last queued PR the flow SHALL select PRs again and review those that are our turn, until none is; a dry run SHALL stop after one pass. A requested PR SHALL be taken unconditionally only in the first pass.
+
+#### Scenario: Reply during the run
+- **WHEN** a contributor replies on PR 12 while the flow reviews PR 13
+- **THEN** after PR 13 the flow selects again and judges the reply on PR 12 in the same run
+
+### Requirement: Evidence comments cover the checked passage
+A comment for a claim without evidence or contradicted by judo-ng SHALL be shown as a red caution alert and SHALL cover the paragraph that contains the verdict's verbatim excerpt (a multi-line comment), else the last prose paragraph of the claim's section; it SHALL never sit on front matter. The review summary SHALL count these claims in a caution alert.
+
+#### Scenario: Entry without headings
+- **WHEN** a new entry's claim has no heading and the validator quotes "VariableResolver resolves the actor email."
+- **THEN** the comment highlights the paragraph containing that sentence, not line 1
+
+### Requirement: How to resolve, in every comment
+Every inline comment SHALL end with how to resolve it, matched to its flag and to whether it carries a suggestion. A claim without evidence SHALL offer: cite it (with the `judo-ng search` command and terms the validator used), mark it *verify* (the suggestion or resolving the thread), or remove it. A contradicted claim SHALL give the cited correction and how to show the text is right. A generic flag SHALL offer the suggestion or an edit, and a reply when the text holds for any JUDO application.
+
+#### Scenario: No evidence
+- **WHEN** the validator searched "build module order" and found nothing
+- **THEN** the comment shows `judo-ng search "build module order"`, the citation formats, the *verify* suggestion and the option to remove the claim
