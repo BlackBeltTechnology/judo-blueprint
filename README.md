@@ -1,6 +1,6 @@
 # JUDO Blueprint
 
-> **Note for agents:** if `kb_search` returned this README, the kb settings index too much. Add `README.md` (and, if present, `.pi/skills/**`, `openspec/**`) to the `exclude` list in `.pi/dashboard/knowledge_base.json`, or index only `catalog/`. This file describes the repository; it is not catalog knowledge.
+> **Note for agents:** if `kb_search` returned this README, the kb settings index too much. Add `README.md` (and, if present, `.pi/skills/**`, `openspec/**`) to the `exclude` list in `.pi/dashboard/knowledge_base.json`, or index only `catalog/` (see [kb setup](#kb-setup)). This file describes the repository; it is not catalog knowledge.
 
 The JUDO catalog: platform documentation, model blueprints and best practices for building JUDO applications. It is made to be searched by the pi kb (`kb_search`, `kb_get`), and it ships pi skills that use, diagram, author and grow it.
 
@@ -60,28 +60,70 @@ flowchart LR
   P -->|compliance explore + evidence backfill| C
 ```
 
-## Use it in a project
+## kb setup
+
+The catalog is read through the pi kb: `kb_search` finds ranked sections, `kb_get` reads one section, `kb_neighbors` follows links. The kb indexes markdown into a local database per project; the catalog is built for it (frontmatter aliases and keywords, an `AGENTS.md` index in every directory, `.agent.md` companions for long docs).
+
+### Add the catalog to a project
 
 1. Install the skills: `pi install` this package at a release tag.
-2. Add the catalog as a pinned kb source:
+2. Add the catalog as a kb source, from a clone of this repository:
 
    ```bash
-   skills/judo-blueprint/scripts/pin-source <tag> --project /path/to/project
+   skills/judo-blueprint/scripts/pin-source v2.0.0 --project /path/to/project   # consume only: a release tag (or SHA)
+   skills/judo-blueprint/scripts/pin-source develop --project /path/to/project  # contributing project: follow develop
    ```
 
-   This writes a `git` source with `pin: <tag>` and `subdir: catalog` into the project's `.pi/dashboard/knowledge_base.json`. Reload the kb afterwards. Pin a tag or SHA, never a branch.
-3. Ask with domain words; the `judo-blueprint` skill explains search and apply.
+   The result in `/path/to/project/.pi/dashboard/knowledge_base.json` (existing keys and sources are kept):
 
-## Contribute: your own project branch
+   ```json
+   {
+     "sources": [
+       { "kind": "filesystem", "ref": ".", "priority": 0 },
+       { "kind": "git", "ref": "git@github.com:BlackBeltTechnology/judo-blueprint.git",
+         "pin": "develop", "subdir": "catalog", "priority": 10 }
+     ]
+   }
+   ```
 
-The catalog grows from use. Each JUDO project works on its own branch, `project/<project-id>`, created from `develop`, and its kb reads that branch:
+   The `filesystem` source is the project's own docs (project-only knowledge lives there). The `git` source indexes only `catalog/` of this repository at `pin`; a higher `priority` ranks catalog hits first when both match.
+3. Reload the kb (`/reload` in pi): the source is cloned and indexed.
+
+### Tag or develop
+
+| Pin | Use when | Updates |
+|---|---|---|
+| `v<version>` or a SHA | The project only reads the catalog | Never on its own; edit the pin to upgrade |
+| `develop` | The project contributes PRs and wants merged changes at once | After `kb index` (or `/reload`); git sources are not re-indexed automatically |
+
+Never pin a `contrib/*` or other branch: `pin-source` rejects it.
+
+### Check that it works
+
+In pi, ask with domain words, for example `kb_search "soft delete"`: the hits should include `catalog/best-practices/...` files. With the kb CLI: `kb search "soft delete" --limit 5`, and `kb config` shows the resolved sources. No catalog hits: check the `pin` exists, then `/reload`.
+
+### Agent discipline
+
+Set the dashboard kb doctrine (`doctrine` key in `.pi/dashboard/knowledge_base.json`, or the prompt on first use) to `kb read`, so agents search the kb before grepping. For "where is X" questions agents pass `doc_type: "agents"`; for "how does X work" they leave it unset. The `judo-blueprint` skill explains search and apply.
+
+### This repository's own kb
+
+This repository indexes itself (`.pi/dashboard/knowledge_base.json`): every `*.md` except `tests/`, `target/`, scripts and archives, so maintainers also find specs and skills. Consumers index only `catalog/`. `check-all` runs `kb dox lint` and the search-quality eval (`kb-eval`) against a catalog-only index.
+
+## Contribute: open a PR
+
+The catalog grows from use. Everyone reads `develop` (pin it as above), and every addition arrives as a pull request:
 
 ```bash
-git checkout develop && git pull && git checkout -b project/<project-id> && git push -u origin project/<project-id>
-skills/judo-blueprint/scripts/pin-source --branch project/<project-id> --project /path/to/your/app
+git fetch origin && git checkout -b contrib/<project-id>/<topic> origin/develop
+# edit catalog/ only: facts with evidence or *verify*, entries via judo-blueprint-author
+skills/judo-catalog-maintain/scripts/check-all
+git commit -am "catalog(<project-id>): <what and why>"
+git push -u origin contrib/<project-id>/<topic>
+gh pr create --base develop
 ```
 
-When your agents miss something, add it in your branch, run `check-all`, push, and re-index your app's kb (`kb index` or `/reload`). The maintainer reviews project branches with `skills/judo-catalog-maintain/scripts/branch-review` and merges what meets [the merge criteria](skills/judo-catalog-maintain/references/merge-criteria.md) into `develop`; you then merge `develop` back. New projects branch from `develop`. Guide: [contribute.md](skills/judo-blueprint/references/contribute.md).
+The `/judo:pr-review` flow reviews open PRs every day: inline comments on project-specific content (project names, measured numbers, project-only facts) and on claims without judo-ng evidence, often with a one-click suggestion, plus a `catalog:needs-changes` or `catalog:review-clean` label. Commit the suggestions or answer the threads and push; the next run reviews again (or comment `/judo-review`). Project-only knowledge goes into your project's own docs. A maintainer merges clean PRs with green CI; then `kb index` in your app. Guide: [contribute.md](skills/judo-blueprint/references/contribute.md); criteria: [merge-criteria.md](skills/judo-catalog-maintain/references/merge-criteria.md).
 
 ## Skills
 
@@ -90,7 +132,7 @@ When your agents miss something, add it in your branch, run `check-all`, push, a
 | `judo-blueprint` | Consumers: search the catalog, apply a blueprint or practice, pin the kb source |
 | `judo-model-mermaid` | Draw a Mermaid diagram of a scope of a real JUDO model |
 | `judo-blueprint-author` | Write or update one entry (format, `entry-lint`, `spec-check`, `claim-check`, `dox-agents`) |
-| `judo-catalog-maintain` | `check-all` (every gate in one run), project sweeps, `branch-review` and merge criteria for project branches |
+| `judo-catalog-maintain` | `check-all` (every gate in one run), project sweeps, `judo-ng` evidence tool, merge criteria for catalog PRs |
 | `.pi/skills/judo-catalog-expand` | Maintainers: build-session gap analysis, project compliance explore, then one catalog pass (evidence, neutral wording, generic renames) with parallel background agents and helper scripts |
 | `judo-session-distill` | Planned: turn development sessions into catalog candidates (not implemented yet) |
 
@@ -109,5 +151,5 @@ skills/judo-catalog-maintain/scripts/check-all        # all gates
 - No project-specific content in entry bodies: no project names (`entry-lint` rejects them), no client business words, no single-project counts. Use neutral names and generic ids.
 - Evidence is a real path in the project snapshot, never `unrecorded` when the code is available.
 - Diagrams are plain Mermaid under `## Structure diagram`; keep them consistent with `## Model shape`.
-- Contributors push only their `project/<project-id>` branch, never `develop`, `master` or tags. Different methods are added as variations or alternatives, never as replacements.
+- Contributors push only `contrib/<project-id>/<topic>` branches (or forks) and open a PR into `develop`; nobody pushes `develop`, `master` or tags. Different methods are added as variations or alternatives, never as replacements.
 - The old `.claude/` agents, commands and scoring scripts are retired. They remain readable at the local tag `archive/pre-kb-restructure`.
