@@ -234,6 +234,19 @@ test("comments on the same line are merged", () => {
   assert.equal(r.comments.length, 1);
   assert.match(r.comments[0].body, /measurement/);
   assert.match(r.comments[0].body, /project-name/);
+  assert.doesNotMatch(r.comments[0].body, /```suggestion/);
+});
+
+test("two edit flags on one line give no suggestion even if only one could", () => {
+  const b = base();
+  b.files.set("catalog/d.md", FILE.replace("Intro.", "First fact from one app, eleven stages. Second fact with six POMs."));
+  b.flags = [
+    { claim_id: "c1", file: "catalog/d.md", flag: "project-only-fact", action: "strip", excerpt: "First fact from one app, eleven", suggestion: null, reason: "a" },
+    { claim_id: "c1", file: "catalog/d.md", flag: "project-only-fact", action: "strip", excerpt: "Second fact with six POMs.", suggestion: null, reason: "b" },
+  ];
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 1);
+  assert.doesNotMatch(r.comments[0].body, /```suggestion/);
 });
 
 test("merge summary lists entries and agent-doc sections", () => {
@@ -259,4 +272,15 @@ test("projectId from branch name, then commit prefix", () => {
   assert.equal(projectId("project/rackinspect", []), "rackinspect");
   assert.equal(projectId("my-fork-branch", ["fix typo", "catalog(park-here): add entry"]), "park-here");
   assert.equal(projectId("x", ["nothing"]), "unknown");
+});
+
+test("strip suggests only whole lines or whole sentences", () => {
+  const b = base();
+  b.files.set("catalog/d.md", FILE.replace("Intro.", "Intro. Measured 20 s on one app. More text"));
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "Measured 20 s on one app.", suggestion: null, reason: "r" }];
+  assert.match(buildReview(b).comments[0].body, /```suggestion\nIntro\. More text\n```/);
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "20 s on one", suggestion: null, reason: "r" }];
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 1);
+  assert.doesNotMatch(r.comments[0].body, /```suggestion/);
 });

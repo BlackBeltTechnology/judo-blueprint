@@ -1,10 +1,10 @@
 import type { CodeNodeContext } from "@blackbelt-technology/pi-flows";
 import { readFileSync, writeFileSync } from "node:fs";
 import { abs, BASE, git, inScope, join, run, SCRIPTS } from "./lib";
-import { projectId } from "./pr-lib";
+import { addedLines, projectId } from "./pr-lib";
 
 interface Input { pr: string; head: string; run_dir: string }
-interface Output { ref: string; project_id: string; claims_path: string; batch_a: string; batch_b: string; claim_count: string }
+interface Output { ref: string; project_id: string; claims_path: string; generic_claims_path: string; batch_a: string; batch_b: string; claim_count: string }
 
 /** Fetch the PR head as refs/judo-pr/<n> (works for forks; nothing is checked out), extract claims, diff and scope. */
 export default async function (input: Input, ctx: CodeNodeContext): Promise<Output> {
@@ -29,11 +29,25 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<Outp
   const project_id = projectId(branch, subjects);
   writeFileSync(join(dir, "scope.json"), JSON.stringify({ ref, sha, mergeBase: mb, project_id, changed, outOfScope }, null, 1));
 
-  const n = readFileSync(join(dir, "claims.jsonl"), "utf8").split("\n").filter(Boolean).length;
-  ctx.setSummary(`PR #${input.pr} (${project_id}): ${n} claims, ${changed.length} files, ${outOfScope.length} out of scope`);
+  // branch-claims skips .agent.md companions (they restate their source doc, so evidence is judged once), but in a PR
+  // the contributor writes them: the generic check also gets their added lines.
+  const added = addedLines(diff.out);
+  const claimsText = readFileSync(join(dir, "claims.jsonl"), "utf8");
+  const companions: string[] = [];
+  for (const c of changed) {
+    if (c.status === "D" || !/^catalog\/.*\.agent\.md$/.test(c.path)) continue;
+    const lines = (await git(["show", `${ref}:${c.path}`], ctx.cwd)).out.split("\n");
+    const text = [...(added.get(c.path) ?? [])].sort((a, b) => a - b).map((n) => lines[n - 1]).join("\n");
+    if (text.trim()) companions.push(JSON.stringify({ id: `companion-${companions.length + 1}`, kind: "companion", file: c.path, heading: "", text }));
+  }
+  writeFileSync(join(dir, "generic-claims.jsonl"), claimsText + companions.map((l) => l + "\n").join(""));
+
+  const n = claimsText.split("\n").filter(Boolean).length;
+  ctx.setSummary(`PR #${input.pr} (${project_id}): ${n} claims + ${companions.length} companions, ${changed.length} files, ${outOfScope.length} out of scope`);
   return {
     ref, project_id,
     claims_path: `${input.run_dir}/claims.jsonl`,
+    generic_claims_path: `${input.run_dir}/generic-claims.jsonl`,
     batch_a: `${input.run_dir}/batch-a.jsonl`,
     batch_b: `${input.run_dir}/batch-b.jsonl`,
     claim_count: String(n),

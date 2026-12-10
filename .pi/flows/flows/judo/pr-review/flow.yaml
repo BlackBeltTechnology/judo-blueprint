@@ -70,6 +70,7 @@ steps:
       - name: ref
       - name: project_id
       - name: claims_path
+      - name: generic_claims_path
       - name: batch_a
       - name: batch_b
       - name: claim_count
@@ -100,7 +101,7 @@ steps:
     agent: judo-generic-checker
     task: "Flag project-specific content of pull request #${{result.next.pr}}"
     inputs:
-      claims_path: ${{result.claims.claims_path}}
+      claims_path: ${{result.claims.generic_claims_path}}
       project_id: ${{result.claims.project_id}}
       ref: ${{result.claims.ref}}
       pr: ${{result.next.pr}}

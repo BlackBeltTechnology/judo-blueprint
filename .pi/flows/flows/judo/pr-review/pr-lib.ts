@@ -118,22 +118,27 @@ function suggestionFor(f: Flag, line: string): string | null {
   if (f.action === "reword" && f.suggestion) return line.replace(ex, sanitize(f.suggestion));
   if (f.action === "strip" || f.action === "hold") {
     const rest = line.replace(ex, "").replace(/\s{2,}/g, " ").trim();
-    return /^[-*]?\s*[.,;:]?$/.test(rest) ? "" : line.replace(ex, "").replace(/\s{2,}/g, " ");
+    if (/^[-*]?\s*[.,;:]?$/.test(rest)) return ""; // the excerpt is the whole line: delete it
+    // Only a whole sentence (starts the line/bullet or follows ". ", ends with .!?) can be cut without leaving a fragment.
+    const at = line.indexOf(ex);
+    const before = line.slice(0, at);
+    const whole = /[.!?]$/.test(ex) && (/^\s*([-*]\s+)?$/.test(before) || /[.!?]\s+$/.test(before));
+    return whole ? (before + line.slice(at + ex.length).replace(/^\s+/, "")).replace(/\s+$/, "") : null;
   }
   return null;
 }
 
 /** One GitHub review from validated verdicts and flags; inline where the line is in the PR diff, else in the body. */
 export function buildReview(i: ReviewInput): BuiltReview {
-  const inline = new Map<string, { path: string; line: number; parts: string[]; suggestion: string | null }>();
+  const inline = new Map<string, { path: string; line: number; parts: string[]; suggestion: string | null; edits: number }>();
   const bodyItems: string[] = [];
   const unverifiable: Flag[] = [];
-  const add = (path: string, line: number, part: string, suggestion: string | null) => {
+  // A suggestion replaces the whole line, so it is offered only when exactly one flag edits that line.
+  const add = (path: string, line: number, part: string, suggestion: string | null, edit: boolean) => {
     const k = `${path}:${line}`;
-    const e = inline.get(k) ?? { path, line, parts: [], suggestion: null };
+    const e = inline.get(k) ?? { path, line, parts: [], suggestion: null, edits: 0 };
     e.parts.push(part);
-    if (suggestion !== null && e.suggestion === null) e.suggestion = suggestion;
-    else if (suggestion !== null) e.suggestion = null; // two rewrites of one line: no one-click suggestion
+    if (edit) { e.edits++; e.suggestion = e.edits === 1 ? suggestion : null; }
     inline.set(k, e);
   };
   let blocking = 0;
@@ -148,7 +153,7 @@ export function buildReview(i: ReviewInput): BuiltReview {
     const line = text === undefined ? null : locate(text, f.excerpt);
     if (line === null) { unverifiable.push(f); continue; }
     blocking++;
-    if (i.added.get(f.file)?.has(line)) add(f.file, line, flagText(f), suggestionFor(f, text!.split("\n")[line - 1]));
+    if (i.added.get(f.file)?.has(line)) add(f.file, line, flagText(f), suggestionFor(f, text!.split("\n")[line - 1]), true);
     else bodyItems.push(`- \`${f.file}\` line ${line}: "${sanitize(f.excerpt, 160)}" — ${flagText(f)}`);
   }
 
@@ -166,7 +171,7 @@ export function buildReview(i: ReviewInput): BuiltReview {
       : `**no evidence found**: ${sanitize(v.statement, 300)} — add a citation (\`repo@sha:path#heading\` or \`repo@sha:path:line\`) or mark it *verify*.${v.note ? ` (${sanitize(v.note, 200)})` : ""}`;
     const added = i.added.get(c.file);
     const line = range && added ? [...added].sort((a, b) => a - b).find((n) => n >= range[0] && n <= range[1]) : undefined;
-    if (line !== undefined) add(c.file, line, part, null);
+    if (line !== undefined) add(c.file, line, part, null, false);
     else bodyItems.push(`- \`${c.file}\`${c.heading ? ` § ${sanitize(c.heading, 120)}` : ""}: ${part}`);
   }
 
