@@ -2018,7 +2018,7 @@ const isRunning =
 
 Keep this in a small pure module so it is unit-testable without a DOM, and add a regression test for the "another day, time-of-day inside the window → NOT running" case.
 
-**Real example**: `park_here` `UserActiveReservationsCard` — `startTime`/`endTime`/`currentTime` are `Time`, `date` is `Date`. `computeReservationTimeline(reservationDate, start, end, now)` gates the live "running now" treatment (and the "starts in…" minute hint) on `isSameCalendarDay`, so a future-day reservation is never shown as running.
+`computeReservationTimeline(reservationDate, start, end, now)` gates the live "running now" treatment (and the "starts in…" minute hint) on `isSameCalendarDay`, so a future-day reservation is never shown as running.
 
 ---
 

@@ -67,7 +67,7 @@ Consistency details: a shared `CARD_RADIUS` is applied to both the `Card` and it
 
 ### park-here — UserActiveReservationsCard
 
-Active reservations render as accent-rail cards. `date` is a `Date`; `startTime`/`endTime`/`currentTime` are `Time`. A reservation shows the pulsing "Running now" beacon + moving progress only when `isSameCalendarDay(date, currentTime)` and `startTime ≤ currentTime ≤ endTime`; a future-day reservation (whose time-of-day happens to be inside the window) stays static/upcoming. The guest branch swaps the car row for a reserver row (`reserverName (reserverCarId)`); Delete/Cancel/Edit visibility follows `isNotDeletable`/`isNotCancelable`.
+A reservation shows the pulsing "Running now" beacon + moving progress only when `isSameCalendarDay(date, currentTime)` and `startTime ≤ currentTime ≤ endTime`; a future-day reservation (whose time-of-day happens to be inside the window) stays static/upcoming. The guest branch swaps the car row for a reserver row (`reserverName (reserverCarId)`); Delete/Cancel/Edit visibility follows `isNotDeletable`/`isNotCancelable`.
 
 ## Trade-offs
 

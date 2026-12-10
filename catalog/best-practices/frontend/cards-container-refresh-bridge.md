@@ -60,18 +60,14 @@ For an inline PDF/preview dialog that resolves on OPEN (e.g. the shared `downloa
 it so the refresh runs when the dialog CLOSES (pass an `onClosed` callback), not on open — otherwise the
 preview iframe is torn down while the user is still reading it.
 
-Use a distinct key per container (e.g. `travelPanel.currentMonths`, `travelPanel.previousMonths`,
-`adminTravelOverview.userTravelMonths`) so a page with multiple containers refreshes the right list.
+Use a distinct key per container (e.g. `panel.currentItems`, `panel.previousItems`,
+`overview.userItems`) so a page with multiple containers refreshes the right list.
 
 ## Examples
 
 ### park-here
-The travel month cards (current-month, previous-month, and the admin cross-user overview) share a
-`CurrentMonthCard`. After generating a settlement document (on preview close), uploading or removing a
 signed document, and admin delete-travel, the card calls `refreshCardsList(key)` to re-list only that
-container's `UserTravelMonth` rows — picking up the newly persisted `signedDocument` token via the
 widened fetch mask. The container `refresh` is captured into `cardsRefreshStore` by the empty-state
-`ActionbarElement` (current month) or the filter `ToolbarElement` (previous/admin).
 
 ## Trade-offs
 

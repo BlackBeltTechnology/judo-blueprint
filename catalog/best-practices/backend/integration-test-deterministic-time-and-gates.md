@@ -62,7 +62,7 @@ Mockito.when(vr.resolve(String.class, "ACTOR", "email")).thenReturn(currentUser.
 setField(actor, "variableResolver", vr);
 
 // (4) i18n key echo + notification verification
-ParkHereI18n i18n = Mockito.mock(ParkHereI18n.class, inv -> inv.getMethod().getName());
+AppI18n i18n = Mockito.mock(AppI18n.class, inv -> inv.getMethod().getName());
 assertEquals("no_permission_to_delete_other_user_holiday", ex.getDetails().getMessage());
 verify(emailSenderMock, times(1)).notifyCreatedReservation(any(Reservation.class));
 verify(emailSenderMock, never()).notifyDoorman();
@@ -71,14 +71,6 @@ verify(emailSenderMock, never()).notifyDoorman();
 ## Examples
 
 ### park-here
-Closing the reservation TEST-GAPS.md P0/P1 items (2026-07): `HolidayServiceTest` uses the real
-`ActorServiceImpl` + mocked `VariableResolver` for the `deleteHoliday` owner-or-admin gate, and
-seeds real-future dates because `UserReservationPanel.activeReservations` is filtered
-`status==ACTIVE && date >= now()`. `CancelReservationTest` seeds a whole-day reservation on
-`LocalDate.now()` because `reservationIsCancelable` reads the real clock. `DoormanNotificationJobTest`
-seeds an `AdditionalDay` WORK/HOLIDAY override for today to make `notifyDoorman()`'s working-day
-branch deterministic. `CreateReservationNotificationTest` verifies the per-type notify matrix through
-an exposed `EmailSenderService` mock. All assert business errors against the echoed i18n key.
 
 ## Trade-offs
 
