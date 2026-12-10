@@ -1,0 +1,198 @@
+name: pr-review
+description: Review open catalog pull requests into develop (judo-ng evidence, generic-only) and post the result as GitHub feedback; never changes content or merges. Task - empty (scan every PR that is our turn), "#<n>" (one PR), plus optional "dry-run".
+task_required: false
+task_prompt: "Optional: #<pr> and/or dry-run (empty = every open PR that is our turn)"
+max_concurrent: 3
+steps:
+  - id: auth
+    type: code-decision
+    inputs:
+      task: ${{task}}
+    outputs:
+      - name: login
+      - name: repo
+      - name: pr
+      - name: dry_run
+      - name: run_id
+      - name: reason
+    branches:
+      go: pick
+      stop: report
+    timeout: 300000
+
+  - id: pick
+    type: code-decision
+    inputs:
+      login: ${{result.auth.login}}
+      repo: ${{result.auth.repo}}
+      pr: ${{result.auth.pr}}
+    outputs:
+      - name: queue_path
+      - name: count
+      - name: reason
+    branches:
+      go: sync
+      nothing: report
+    blockedBy: [auth]
+    timeout: 600000
+    on_error: report
+
+  - id: sync
+    type: code
+    inputs:
+      run_root: target/pr-review
+    outputs:
+      - name: shas_path
+      - name: synced
+    timeout: 1800000
+    blockedBy: [pick]
+    on_error: report
+
+  - id: next
+    type: code
+    inputs:
+      queue_path: ${{result.pick.queue_path}}
+    outputs:
+      - name: pr
+      - name: head
+      - name: run_dir
+      - name: reason
+    blockedBy: [sync]
+    on_error: report
+
+  - id: claims
+    type: code
+    inputs:
+      pr: ${{result.next.pr}}
+      head: ${{result.next.head}}
+      run_dir: ${{result.next.run_dir}}
+    outputs:
+      - name: ref
+      - name: project_id
+      - name: claims_path
+      - name: batch_a
+      - name: batch_b
+      - name: claim_count
+    timeout: 600000
+    blockedBy: [next]
+    on_error: report
+
+  - id: validate-a
+    type: agent
+    agent: judo-evidence-validator
+    task: "Judge claim batch A of pull request #${{result.next.pr}}"
+    inputs:
+      batch_path: ${{result.claims.batch_a}}
+      run_dir: ${{result.next.run_dir}}
+    blockedBy: [claims]
+
+  - id: validate-b
+    type: agent
+    agent: judo-evidence-validator
+    task: "Judge claim batch B of pull request #${{result.next.pr}}"
+    inputs:
+      batch_path: ${{result.claims.batch_b}}
+      run_dir: ${{result.next.run_dir}}
+    blockedBy: [claims]
+
+  - id: generic
+    type: agent
+    agent: judo-generic-checker
+    task: "Flag project-specific content of pull request #${{result.next.pr}}"
+    inputs:
+      claims_path: ${{result.claims.claims_path}}
+      project_id: ${{result.claims.project_id}}
+      ref: ${{result.claims.ref}}
+      pr: ${{result.next.pr}}
+    blockedBy: [claims]
+
+  - id: collect
+    type: code-decision
+    target: .pi/flows/flows/judo/pr-review/collect.ts
+    inputs:
+      run_dir: ${{result.next.run_dir}}
+      round: "first"
+      verdicts_a: ${{result.validate-a.verdicts_jsonl}}
+      verdicts_b: ${{result.validate-b.verdicts_jsonl}}
+      flags: ${{result.generic.flags_jsonl}}
+      redo: ""
+    outputs:
+      - name: verdicts_path
+      - name: missing_count
+    branches:
+      ok: gates
+      redo: revalidate
+    blockedBy: [validate-a, validate-b, generic]
+
+  - id: revalidate
+    type: agent
+    agent: judo-evidence-validator
+    task: "Judge the claims of pull request #${{result.next.pr}} that still have no well-formed verdict"
+    inputs:
+      batch_path: "${{result.next.run_dir}}/missing.jsonl"
+      run_dir: ${{result.next.run_dir}}
+    blockedBy: [collect]
+
+  - id: recollect
+    type: code-decision
+    target: .pi/flows/flows/judo/pr-review/collect.ts
+    inputs:
+      run_dir: ${{result.next.run_dir}}
+      round: "redo"
+      verdicts_a: ${{result.validate-a.verdicts_jsonl}}
+      verdicts_b: ${{result.validate-b.verdicts_jsonl}}
+      flags: ${{result.generic.flags_jsonl}}
+      redo: ${{result.revalidate.verdicts_jsonl}}
+    outputs:
+      - name: verdicts_path
+      - name: missing_count
+    branches:
+      ok: gates
+      redo: revalidate
+    max_iterations: 40
+    blockedBy: [revalidate]
+
+  - id: gates
+    type: code
+    inputs:
+      pr: ${{result.next.pr}}
+      ref: ${{result.claims.ref}}
+      run_dir: ${{result.next.run_dir}}
+    outputs:
+      - name: gates_ok
+      - name: ci_state
+    timeout: 1800000
+    blockedBy: [collect]
+    on_error: report
+
+  - id: feedback
+    type: code-decision
+    inputs:
+      pr: ${{result.next.pr}}
+      head: ${{result.next.head}}
+      ref: ${{result.claims.ref}}
+      run_dir: ${{result.next.run_dir}}
+      queue_path: ${{result.pick.queue_path}}
+      login: ${{result.auth.login}}
+      repo: ${{result.auth.repo}}
+      dry_run: ${{result.auth.dry_run}}
+      run_id: ${{result.auth.run_id}}
+    outputs:
+      - name: outcome
+      - name: review_url
+    branches:
+      more: next
+      done: report
+    max_iterations: 20
+    timeout: 600000
+    blockedBy: [gates]
+    on_error: report
+
+  - id: report
+    type: code
+    inputs:
+      reason: "${{result.auth.reason}} ${{result.pick.reason}}"
+      queue_path: ${{result.pick.queue_path}}
+    outputs:
+      - name: report_path
+      - name: outcome

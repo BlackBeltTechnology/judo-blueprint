@@ -1,0 +1,17 @@
+# Daily review of open catalog PRs (see openspec change contribute-via-pr-review).
+# Runs /judo:pr-review in this checkout (mode local; the flow never changes the checkout),
+# hidden from the main board; the engine archives the session when it ends.
+# The flow stops at once when no open PR into develop is our turn or gh is not logged in.
+on:
+  kind: schedule
+  cron: "0 16 * * *"
+action:
+  kind: flows.run
+  payload:
+    flow: judo:pr-review
+    task: ""
+model: "@fast"
+mode: local
+sandbox: workspace-write
+concurrency: queue
+visibility: hidden

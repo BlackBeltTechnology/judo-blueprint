@@ -1,9 +1,9 @@
 import type { CodeNodeContext } from "@blackbelt-technology/pi-flows";
-import { readdirSync } from "node:fs";
-import { abs, join, readJsonl, writeJsonl } from "./lib";
+import { readdirSync, writeFileSync } from "node:fs";
+import { abs, join, readJsonl, readText, writeJsonl } from "./lib";
 
 type Branch = "ok" | "redo";
-interface Input { run_dir: string; iteration: string; verdicts_a: string; verdicts_b: string; flags: string; redo: string }
+interface Input { run_dir: string; round: string; verdicts_a: string; verdicts_b: string; flags: string; redo: string }
 interface Output { verdicts_path: string; missing_count: string }
 
 const VERDICTS = new Set(["supported", "contradicted", "verify"]);
@@ -26,10 +26,13 @@ export function storeJsonl(path: string, text: unknown): number {
   return rows.length;
 }
 
-/** Every claim needs at least one well-formed verdict; after MAX_REDO rounds the rest become verify. */
+/** Every claim needs at least one well-formed verdict; after MAX_REDO rounds the rest are reported as not judged.
+ *  The redo count is kept per PR in its run dir: flow loop counters are run-wide, so they cannot bound a per-PR loop. */
 export default async function (input: Input, ctx: CodeNodeContext): Promise<{ branch: Branch } & Output> {
   const dir = abs(ctx.cwd, input.run_dir);
-  const iter = Number(input.iteration) || 0;
+  const counter = join(dir, "redo-count");
+  const iter = input.round === "redo" ? (Number(readText(counter)) || 0) + 1 : 0;
+  writeFileSync(counter, String(iter));
   const stored = [
     storeJsonl(join(dir, "verdicts-a.jsonl"), input.verdicts_a),
     storeJsonl(join(dir, "verdicts-b.jsonl"), input.verdicts_b),
@@ -52,7 +55,7 @@ export default async function (input: Input, ctx: CodeNodeContext): Promise<{ br
   }
   const final = good.concat(missing.map((c) => ({
     claim_id: c.id, statement: c.heading || c.file, verdict: "verify", citation: null, correction: null,
-    note: `no well-formed verdict after ${iteration + 1} attempts`,
+    note: `not judged: no well-formed verdict after ${iteration + 1} attempts`,
   })));
   writeJsonl(join(dir, "verdicts.jsonl"), final);
   const count = (k: string) => final.filter((v) => v.verdict === k).length;

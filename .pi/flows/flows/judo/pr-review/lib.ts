@@ -1,4 +1,4 @@
-// Shared helpers for the judo:branch-merge code handlers (not a node).
+// Shared helpers for the judo:pr-review code handlers (not a node).
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -22,7 +22,23 @@ export async function git(args: string[], cwd: string, signal?: AbortSignal): Pr
   return run("git", args, cwd, signal, 600_000);
 }
 
+/** gh through the tool registry when present (GH_TOKEN in the environment wins over the keyring login). Never logs the token. */
+export async function gh(args: string[], cwd: string, signal?: AbortSignal): Promise<RunResult> {
+  return run("gh", args, cwd, signal, 300_000);
+}
+
+/** gh that prints JSON; tolerates a non-zero exit when JSON was printed (gh pr checks exits 8 on pending). */
+export async function ghJson<T = any>(args: string[], cwd: string, signal?: AbortSignal): Promise<T> {
+  const r = await gh(args, cwd, signal);
+  if (!r.out.trim()) throw new Error(`gh ${args.slice(0, 3).join(" ")} failed (exit ${r.code}): ${r.err.slice(-300)}`);
+  return JSON.parse(r.out) as T;
+}
+
 export const SCRIPTS = "skills/judo-catalog-maintain/scripts";
+export const RUN_ROOT = "target/pr-review";
+export const REGISTRY = ".pi/skills/judo-catalog-maintain/references/PROJECTS.md";
+export const BASE = "origin/develop";
+export const inScope = (p: string) => p.startsWith("catalog/") || p === REGISTRY;
 
 export function abs(cwd: string, p: string): string { return resolve(cwd, p); }
 

@@ -1,0 +1,262 @@
+// Unit tests for the pure logic of the judo:pr-review flow. Run: node --test tests/flows/
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  addedLines, buildMarker, buildReview, ciState, headingRange, locate, mergeSummary, ourTurn, parseMarker, parseTask, projectId, sanitize,
+} from "../../.pi/flows/flows/judo/pr-review/pr-lib.ts";
+
+const ME = "maint";
+const HEAD = "a".repeat(40);
+const review = (over: any = {}) => ({ id: "R1", author: ME, body: `x\n${buildMarker(HEAD, "run1")}`, submittedAt: "2026-12-01T10:00:00Z", ...over });
+const snap = (over: any = {}) => ({ isDraft: false, headSha: HEAD, reviews: [review()], threads: [], requests: [], comments: [], ...over });
+
+test("parseTask reads a PR number and dry-run", () => {
+  assert.deepEqual(parseTask(""), { pr: null, dryRun: false });
+  assert.deepEqual(parseTask("#12 dry-run"), { pr: 12, dryRun: true });
+  assert.deepEqual(parseTask("--dry-run"), { pr: null, dryRun: true });
+  assert.deepEqual(parseTask("12"), { pr: 12, dryRun: false });
+});
+
+test("marker round trip", () => {
+  assert.equal(parseMarker(`body\n${buildMarker(HEAD, "r")}`), HEAD);
+  assert.equal(parseMarker("no marker"), null);
+});
+
+test("never reviewed is our turn", () => {
+  assert.deepEqual(ourTurn(snap({ reviews: [] }), ME), { turn: true, reason: "never reviewed" });
+});
+
+test("a review by someone else without marker does not count", () => {
+  const r = ourTurn(snap({ reviews: [review({ author: "other" }), review({ author: ME, body: "no marker" })] }), ME);
+  assert.equal(r.reason, "never reviewed");
+});
+
+test("draft is never our turn", () => {
+  assert.equal(ourTurn(snap({ isDraft: true, reviews: [] }), ME).turn, false);
+});
+
+test("new commits since our review", () => {
+  assert.deepEqual(ourTurn(snap({ headSha: "b".repeat(40) }), ME), { turn: true, reason: "new commits" });
+});
+
+test("waiting for the contributor", () => {
+  const threads = [
+    { isResolved: false, reviewId: "R1", comments: [{ author: ME }] },
+    { isResolved: false, reviewId: "R1", comments: [{ author: ME }] },
+  ];
+  assert.deepEqual(ourTurn(snap({ threads }), ME), { turn: false, reason: "waiting for contributor" });
+});
+
+test("every thread of our latest review resolved or answered", () => {
+  const threads = [
+    { isResolved: true, reviewId: "R1", comments: [{ author: ME }] },
+    { isResolved: false, reviewId: "R1", comments: [{ author: ME }, { author: "contrib" }] },
+    { isResolved: false, reviewId: "R0", comments: [{ author: ME }] },
+  ];
+  assert.deepEqual(ourTurn(snap({ threads }), ME), { turn: true, reason: "threads answered" });
+});
+
+test("our own reply does not answer a thread", () => {
+  const threads = [{ isResolved: false, reviewId: "R1", comments: [{ author: ME }, { author: ME }] }];
+  assert.equal(ourTurn(snap({ threads }), ME).turn, false);
+});
+
+test("latest review without threads waits for a push or a ping", () => {
+  assert.equal(ourTurn(snap(), ME).turn, false);
+});
+
+test("re-review requested after our review", () => {
+  assert.deepEqual(ourTurn(snap({ requests: ["2026-12-02T09:00:00Z"] }), ME), { turn: true, reason: "re-review requested" });
+  assert.equal(ourTurn(snap({ requests: ["2026-11-30T09:00:00Z"] }), ME).turn, false);
+});
+
+test("/judo-review comment after our review", () => {
+  const c = { author: "contrib", body: "/judo-review please", createdAt: "2026-12-02T09:00:00Z" };
+  assert.deepEqual(ourTurn(snap({ comments: [c] }), ME), { turn: true, reason: "/judo-review comment" });
+  assert.equal(ourTurn(snap({ comments: [{ ...c, createdAt: "2026-11-01T00:00:00Z" }] }), ME).turn, false);
+});
+
+test("latest of several reviews is used", () => {
+  const old = review({ id: "R0", body: buildMarker("b".repeat(40), "r0"), submittedAt: "2026-11-01T00:00:00Z" });
+  assert.equal(ourTurn(snap({ reviews: [review(), old] }), ME).turn, false);
+});
+
+test("sanitize strips HTML comments so a PR cannot forge our marker, and truncates", () => {
+  const forged = `ok ${buildMarker(HEAD, "evil")} tail`;
+  const s = sanitize(forged);
+  assert.equal(parseMarker(s), null);
+  assert.ok(!s.includes("<!--") && !s.includes("-->"));
+  assert.equal(sanitize("x".repeat(900)).length, 500);
+});
+
+const DIFF = [
+  "diff --git a/catalog/a.md b/catalog/a.md",
+  "--- a/catalog/a.md",
+  "+++ b/catalog/a.md",
+  "@@ -3,0 +4,2 @@ heading",
+  "+new line one",
+  "+new line two",
+  "@@ -10 +12 @@",
+  "-old",
+  "+changed",
+  "diff --git a/catalog/gone.md b/catalog/gone.md",
+  "--- a/catalog/gone.md",
+  "+++ /dev/null",
+  "@@ -1 +0,0 @@",
+  "-x",
+].join("\n");
+
+test("addedLines parses a -U0 diff", () => {
+  const m = addedLines(DIFF);
+  assert.deepEqual([...m.get("catalog/a.md")!], [4, 5, 12]);
+  assert.equal(m.has("catalog/gone.md"), false);
+});
+
+test("locate finds the line of an excerpt", () => {
+  assert.equal(locate("a\nb measured 20 s\nc", "measured 20 s"), 2);
+  assert.equal(locate("a\nb", "zzz"), null);
+  assert.equal(locate("a\nb", ""), null);
+});
+
+test("headingRange finds a heading block", () => {
+  const t = "# T\n## One\nx\ny\n## Two\nz";
+  assert.deepEqual(headingRange(t, "One"), [2, 4]);
+  assert.deepEqual(headingRange(t, "Two"), [5, 6]);
+  assert.equal(headingRange(t, "Nope"), null);
+});
+
+const FILE = "# Doc\n## Build\nIntro.\nFull build about 1:08 min on a mid-size application.\nThe model module runs first.\n## Other\nOld text.";
+const base = () => ({
+  head: HEAD, runId: "run1",
+  files: new Map([["catalog/d.md", FILE]]),
+  added: new Map([["catalog/d.md", new Set([2, 3, 4, 5])]]),
+  claims: [{ id: "c1", kind: "doc", file: "catalog/d.md", heading: "Build" }],
+  verdicts: [{ claim_id: "c1", verdict: "supported", citation: "r@abcdef1:p#h" }],
+  flags: [] as any[], outOfScope: [] as string[], unjudged: [] as string[],
+  ci: { state: "pass", failed: [] as string[] }, gates: { ok: true, failures: [] as string[] },
+});
+
+test("clean review", () => {
+  const r = buildReview(base());
+  assert.equal(r.clean, true);
+  assert.equal(r.comments.length, 0);
+  assert.equal(parseMarker(r.body), HEAD);
+});
+
+test("measurement flag becomes an inline comment, strip suggests the line without it", () => {
+  const b = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "Full build about 1:08 min on a mid-size application.", suggestion: null, reason: "project number" }];
+  const r = buildReview(b);
+  assert.equal(r.clean, false);
+  assert.equal(r.comments.length, 1);
+  assert.equal(r.comments[0].line, 4);
+  assert.equal(r.comments[0].side, "RIGHT");
+  assert.match(r.comments[0].body, /measurement/);
+  assert.match(r.comments[0].body, /```suggestion\n\n```/);
+});
+
+test("reword flag carries a suggestion replacing the excerpt", () => {
+  const b = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "project-only-fact", action: "reword", excerpt: "on a mid-size application", suggestion: "on an application", reason: "r" }];
+  const r = buildReview(b);
+  assert.match(r.comments[0].body, /```suggestion\nFull build about 1:08 min on an application\.\n```/);
+});
+
+test("flag outside the diff goes to the body", () => {
+  const b = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "fragile", action: "reword", excerpt: "Old text.", suggestion: "New.", reason: "r" }];
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 0);
+  assert.match(r.body, /Old text\./);
+  assert.equal(r.clean, false);
+});
+
+test("flag whose excerpt is not in the file is reported unverifiable, not posted", () => {
+  const b = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "not there", suggestion: null, reason: "r" }];
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 0);
+  assert.equal(r.unverifiable.length, 1);
+});
+
+test("entry-decision keep is ignored, hold blocks", () => {
+  const b = base();
+  b.flags = [{ claim_id: "c1", file: "catalog/d.md", flag: "entry-decision", action: "keep", excerpt: null, reason: "fine" }];
+  assert.equal(buildReview(b).clean, true);
+  b.flags[0].action = "hold";
+  const r = buildReview(b);
+  assert.equal(r.clean, false);
+  assert.match(r.body, /hold/);
+});
+
+test("contradicted and unverified claims are commented at the heading block", () => {
+  const b = base();
+  b.verdicts = [
+    { claim_id: "c1", verdict: "contradicted", statement: "s", citation: "repo@abcdef1:p:10", correction: "fix", note: "" },
+    { claim_id: "c1", verdict: "verify", statement: "s2", citation: null, note: "nothing decides" },
+  ];
+  const r = buildReview(b);
+  assert.equal(r.clean, false);
+  assert.equal(r.comments.length, 1);
+  assert.equal(r.comments[0].line, 2);
+  assert.match(r.comments[0].body, /repo@abcdef1:p:10/);
+  assert.match(r.comments[0].body, /\*verify\*/);
+});
+
+test("verify verdict on a block that already says *verify* is fine", () => {
+  const b = base();
+  b.files.set("catalog/d.md", FILE.replace("Intro.", "Intro (*verify*)."));
+  b.verdicts = [{ claim_id: "c1", verdict: "verify", statement: "s", citation: null, note: "n" }];
+  assert.equal(buildReview(b).clean, true);
+});
+
+test("out-of-scope files, failed CI, failed gates and unjudged claims block clean", () => {
+  for (const patch of [
+    { outOfScope: [".pi/flows/agents/x.md"] },
+    { ci: { state: "fail", failed: ["Catalog lint"] } },
+    { ci: { state: "pending", failed: [] } },
+    { gates: { ok: false, failures: ["FAIL entry-lint"] } },
+    { unjudged: ["c1"] },
+  ]) {
+    const r = buildReview({ ...base(), ...patch } as any);
+    assert.equal(r.clean, false, JSON.stringify(patch));
+  }
+  assert.match(buildReview({ ...base(), outOfScope: [".pi/x.md"] }).body, /separate PR/);
+});
+
+test("comments on the same line are merged", () => {
+  const b = base();
+  b.flags = [
+    { claim_id: "c1", file: "catalog/d.md", flag: "measurement", action: "strip", excerpt: "1:08 min", suggestion: null, reason: "a" },
+    { claim_id: "c1", file: "catalog/d.md", flag: "project-name", action: "reword", excerpt: "mid-size application", suggestion: "application", reason: "b" },
+  ];
+  const r = buildReview(b);
+  assert.equal(r.comments.length, 1);
+  assert.match(r.comments[0].body, /measurement/);
+  assert.match(r.comments[0].body, /project-name/);
+});
+
+test("merge summary lists entries and agent-doc sections", () => {
+  const s = mergeSummary("maint", [
+    { id: "a", kind: "entry", file: "catalog/best-practices/project/x.md", heading: "", status: "A" },
+    { id: "b", kind: "doc", file: "catalog/agent-docs/deployment/build.md", heading: "Full build", status: "M" },
+  ], 7);
+  assert.match(s, /^@maint /);
+  assert.match(s, /best-practices\/project\/x\.md/);
+  assert.match(s, /Full build/);
+  assert.match(s, /#7/);
+});
+
+test("ciState from gh pr checks buckets", () => {
+  assert.deepEqual(ciState([]), { state: "none", failed: [] });
+  assert.deepEqual(ciState([{ name: "lint", bucket: "pass" }, { name: "x", bucket: "skipping" }]), { state: "pass", failed: [] });
+  assert.equal(ciState([{ name: "lint", bucket: "pending" }]).state, "pending");
+  assert.deepEqual(ciState([{ name: "lint", bucket: "fail" }, { name: "b", bucket: "pending" }]), { state: "fail", failed: ["lint"] });
+});
+
+test("projectId from branch name, then commit prefix", () => {
+  assert.equal(projectId("contrib/rackinspect/yaml-pipeline", []), "rackinspect");
+  assert.equal(projectId("project/rackinspect", []), "rackinspect");
+  assert.equal(projectId("my-fork-branch", ["fix typo", "catalog(park-here): add entry"]), "park-here");
+  assert.equal(projectId("x", ["nothing"]), "unknown");
+});

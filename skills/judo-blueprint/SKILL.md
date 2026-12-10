@@ -1,6 +1,6 @@
 ---
 name: judo-blueprint
-description: Find and apply JUDO catalog knowledge (model blueprints, best practices, agent-docs) through the kb. Use when designing or changing a JUDO model, backend, or frontend and you need a proven pattern, a platform rule, or a model shape to copy. Also sets up the catalog as a pinned kb source in a consuming project, or a project contribution branch (`project/<id>`) that the project grows and the maintainer merges.
+description: Find and apply JUDO catalog knowledge (model blueprints, best practices, agent-docs) through the kb. Use when designing or changing a JUDO model, backend, or frontend and you need a proven pattern, a platform rule, or a model shape to copy. Also sets up the catalog as a pinned kb source in a consuming project (release tag, or `develop` for contributors) and explains how to contribute through a pull request.
 ---
 
 # judo-blueprint
@@ -26,14 +26,18 @@ The JUDO catalog is indexed by the kb (`kb_search`, `kb_get`). It has three part
 skills/judo-blueprint/scripts/pin-source v2.0.0 --project /path/to/project
 ```
 
-This adds a pinned kb git source with `subdir: catalog` to the project's `.pi/dashboard/knowledge_base.json`, then you reload the kb. Consumers pin a tag or SHA. The script only edits the local file.
+This adds a pinned kb git source with `subdir: catalog` to the project's `.pi/dashboard/knowledge_base.json`, then you reload the kb. Consume-only projects pin a tag or SHA; contributing projects pin `develop` (`pin-source develop`) and re-index after merges. The script only edits the local file.
 
 ## Contribute from your project
 
-The catalog grows from the projects that use it. A contributing project works on its own branch of this repository, `project/<project-id>`, branched from `develop`, and points its kb at that branch:
+The catalog grows from the projects that use it. Everyone reads `develop`; additions arrive as pull requests from `contrib/<project-id>/<topic>` branches:
 
 ```bash
-skills/judo-blueprint/scripts/pin-source --branch project/<project-id> --project /path/to/project
+git fetch origin && git checkout -b contrib/<project-id>/<topic> origin/develop
+# add facts with evidence, new entries via judo-blueprint-author, your evidence on existing entries, a different method as a variation
+skills/judo-catalog-maintain/scripts/check-all
+git commit -m "catalog(<project-id>): <what>" && git push -u origin HEAD
+gh pr create --base develop
 ```
 
-When the catalog lacks something, add it in the branch (facts with evidence, new entries via `judo-blueprint-author`, your evidence on existing entries, a different method as a variation), run `check-all`, push, and re-index the project's kb (`kb index` or `/reload`). The maintainer merges what meets the merge criteria into `develop`. Full guide: [references/contribute.md](references/contribute.md); criteria: [merge-criteria.md](../judo-catalog-maintain/references/merge-criteria.md).
+The `/judo:pr-review` flow reviews the PR daily and posts inline comments and suggestions; fix them and push, and a maintainer merges once the PR is labelled `catalog:review-clean`. Project-only knowledge goes into your project's own docs, not the PR. Full guide: [references/contribute.md](references/contribute.md); criteria: [merge-criteria.md](../judo-catalog-maintain/references/merge-criteria.md).

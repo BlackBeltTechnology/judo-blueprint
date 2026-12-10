@@ -5,7 +5,7 @@
 #   --require-kb  fail (not skip) the kb gates when the kb CLI is missing (CI)
 #   --json        print one JSON object {gate: "pass"|"fail"|"skip"} at the end
 #
-# Gates: entry-lint, spec-check, claim-check, content-guard (agent-docs add-or-correct only vs develop), dox-agents --check, projects, unit,
+# Gates: entry-lint, spec-check, claim-check, content-guard (agent-docs add-or-correct only vs develop), dox-agents --check, projects, unit, unit-ts (flow logic),
 #        no-home-paths (no machine-specific paths in skills, prompts, flows), no tracked jars,
 #        no format: legacy, kb dox lint, kb-index (consumer index covers every catalog doc),
 #        kb-eval (golden + holdout search quality).
@@ -44,6 +44,7 @@ gate content-guard "$A/content-guard"
 gate dox-agents  "$A/dox-agents" --check
 gate projects  skills/judo-catalog-maintain/scripts/projects.py check
 gate unit     python3 -m unittest discover -s tests/scripts -q
+gate unit-ts  node --test tests/flows/
 gate no-home-paths skills/judo-catalog-maintain/scripts/path-lint
 gate no-jars     bash -c '! git ls-files "*.jar" | grep -v "^\.mvn/wrapper/"'
 gate no-legacy   bash -c '! grep -rl "^format: legacy" catalog'

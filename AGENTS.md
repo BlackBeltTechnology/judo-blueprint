@@ -14,7 +14,8 @@ The JUDO catalog (platform agent-docs, model blueprints, best practices) as a kb
 | `skills/` | `judo-blueprint`, `judo-model-mermaid`, `judo-blueprint-author`, `judo-catalog-maintain`, `judo-session-distill`, shared `_lib` |
 | `openspec/specs/` | Main specs (8 capabilities) |
 | `openspec/changes/archive/2026-11-16-restructure-blueprints-for-kb/` | The archived restructure change: proposal, design, `tasks.md` (follow-ups at the end), sweep and gap records |
-| `.pi/flows/flows/judo/branch-merge/` | Flow `/judo:branch-merge`: judges a `project/*` branch (judo-ng evidence, generic-only), builds `merge/<id>`, gates, asks, merges into local `develop`; agents in `.pi/flows/agents/` |
+| `.pi/flows/flows/judo/pr-review/` | Flow `/judo:pr-review`: reviews open catalog PRs into `develop` (judo-ng evidence, generic-only, `develop`'s gates on the PR's catalog, CI), posts one review with inline suggestions and a `catalog:needs-changes` / `catalog:review-clean` label; never changes content or merges. Agents in `.pi/flows/agents/` |
+| `.pi/automation/judo-pr-review/` | Dashboard automation: runs `/judo:pr-review` daily at 16:00 on the maintainer's machine (hidden, archived on end) |
 | `skills/judo-catalog-maintain/scripts/judo-ng` | judo-ng evidence tool: `sync` (docs-only), `search`/`get`, `resolve`, `fetch` (single files) |
 | `.pi/skills/judo-catalog-expand/` | Maintainer workflows that grow the catalog with background agents (gap analysis, compliance, evidence, generic wording); not indexed by kb |
 | `.pi/skills/judo-catalog-maintain/references/PROJECTS.md` | Registry of source projects (swept SHA, weight); maintenance data, not indexed by kb |
@@ -26,7 +27,7 @@ Run `skills/judo-catalog-maintain/scripts/check-all` before committing catalog c
 
 ## Hard rules
 
-- **Pushing.** The developer of this repository pushes only the working `feature/*` branch and merges it into `develop` through a PR once CI passes; the local `pre-push` hook (untracked, `.git/hooks/pre-push`) allows `feature/*` only. Never push `master`, tags or a `project/*` branch from here. Contributors push only their own `project/<project-id>` branch (see `skills/judo-blueprint/references/contribute.md`); project branches reach `develop` only through `/judo:branch-merge` and the merge criteria.
+- **Pushing.** Nobody pushes `develop`, `master` or tags; they change only through merged PRs (and release CI). The developer of this repository pushes only the working `feature/*` branch and merges it into `develop` through a PR once CI passes; the local `pre-push` hook (untracked, `.git/hooks/pre-push`) allows `feature/*` only. Contributors push `contrib/<project-id>/<topic>` branches (or forks) and open catalog PRs (see [Opening a catalog PR](#opening-a-catalog-pr)); `/judo:pr-review` reviews them and a maintainer merges clean ones on GitHub.
 - **judo-ng is read-only and never pulled whole.** Use `skills/judo-catalog-maintain/scripts/judo-ng`: docs of every subrepo (sparse, cache `target/judo-ng/`), then single code files on demand. Fixes go only into local docs in this repo.
 - **No machine-specific paths** in `skills/`, `.pi/skills/` or `.pi/flows/` (`path-lint`, in `check-all`); use repository-relative paths or environment variables.
 - No model files in this repo: diagrams are plain Mermaid (`judo-model-mermaid` renders them from real models).
@@ -34,6 +35,20 @@ Run `skills/judo-catalog-maintain/scripts/check-all` before committing catalog c
 - **agent-docs are add-or-correct only.** Never rename, reorder or remove headings or shorten correct text, also not for format or kb work; correct wrong sentences in place. `content-guard` (in `check-all`) enforces it.
   - One tested format rule: a line that is only a bold label (`**Usage:**`) is written as a sub-heading one level below its enclosing heading, without the colon. It cut kb calls by about 9 % at equal answer quality ([kb structure A/B](reports/research/kb-structure-ab.md)); `entry-lint` enforces it. Other format changes for kb stay forbidden until an A/B test proves them.
 - **No finding is dropped silently.** Findings passes run through `.pi/skills/judo-catalog-expand/scripts/findings-ledger`; `reconcile` must report 0 unaccounted, and every exclusion is reported with counts. Approved changes are applied in the same session.
+
+## Opening a catalog PR
+
+Catalog changes (`catalog/**`, plus a new project's `PROJECTS.md` row) go to `develop` as a PR; skills, flows, scripts and CI changes go in a separate PR.
+
+```bash
+git fetch origin && git checkout -b contrib/<project-id>/<topic> origin/develop
+skills/judo-catalog-maintain/scripts/check-all          # must pass
+git commit -m "catalog(<project-id>): <what and why>"
+git push -u origin contrib/<project-id>/<topic>
+gh pr create --base develop --title "catalog(<project-id>): <what>"
+```
+
+Answer the `/judo:pr-review` review in the PR: commit its suggestions or reply in its threads, push, or comment `/judo-review`. Project-only knowledge (measurements, facts that hold only for one project) goes into that project's own docs, not the PR. Full guide: `skills/judo-blueprint/references/contribute.md`; criteria: `skills/judo-catalog-maintain/references/merge-criteria.md`.
 
 ## Writing Instructions
 
